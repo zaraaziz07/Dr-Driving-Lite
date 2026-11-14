@@ -97,4 +97,30 @@ rectend:    pop es
             pop ax
             ret
 
+; draw horizontal line
+; BX = x, DX = y, CX = length, AL = color
+hline:      push si
+            push bp
+
+            mov si, cx
+            mov bp, 1
+            call fill_rect
+
+            pop bp
+            pop si
+            ret
+
+; draw vertical line
+; BX = x, DX = y, CX = length, AL = color
+vline:      push si
+            push bp
+
+            mov si, 1
+            mov bp, cx
+            call fill_rect
+
+            pop bp
+            pop si
+            ret
+
 rowtab:     times 200 dw 0
