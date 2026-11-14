@@ -46,45 +46,9 @@ start:      mov ax, 0x0013       ; set graphics mode
             ; draw road and lane markings
             call draw_road
 			
-            ; draw first traffic car - red
-            mov bx, 110
-            mov dx, 118
-            mov si, 18
-            mov bp, 18
-            mov al, 4
-            call fill_rect
+		    ; draw three traffic cars
+            call draw_traffic
 			
-            ; draw second traffic car - blue
-            mov ax, 0x0C01
-            mov dx, 133
-
-car2row:    mov cx, 148
-
-car2col:    int 0x10
-            inc cx
-            cmp cx, 171
-            jne car2col
-
-            inc dx
-            cmp dx, 150
-            jne car2row
-
-            ; draw third traffic car - green
-            mov ax, 0x0C02
-            mov dx, 117
-
-car3row:    mov cx, 195
-
-car3col:    int 0x10
-            inc cx
-            cmp cx, 207
-            jne car3col
-
-            inc dx
-            cmp dx, 130
-            jne car3row
-
-           
             ; draw orange bonnet
             mov ax, 0x0C20
             xor bx, bx
@@ -313,3 +277,4 @@ putpixel:   cmp cx, 320
 skipixel:   ret
 %include "core/video.asm"
 %include "highway/road.asm"
+%include "highway/traffic.asm"
