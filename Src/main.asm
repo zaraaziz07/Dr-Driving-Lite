@@ -49,35 +49,8 @@ start:      mov ax, 0x0013       ; set graphics mode
 		    ; draw three traffic cars
             call draw_traffic
 			
-            ; draw orange bonnet
-            mov ax, 0x0C20
-            xor bx, bx
-            mov dx, 150
-            mov si, 110
-            mov di, 210
-
-bonnetrow:  mov cx, si
-
-bonnetcol:  int 0x10
-            inc cx
-            cmp cx, di
-            jne bonnetcol
-
-            sub si, 5
-            add di, 5
-            inc dx
-            cmp dx, 170
-            jne bonnetrow
-
-            ; draw black dashboard
-            mov ax, 0xA000
-            mov es, ax
-            mov di, 54400
-            mov al, 0
-            mov cx, 9600
-            cld
-            rep stosb
-			
+			; draw bonnet and dashboard
+            call draw_car_body
 			
             ; draw outer steering wheel edge
             mov byte [wheelcolor], 7
@@ -278,3 +251,4 @@ skipixel:   ret
 %include "core/video.asm"
 %include "highway/road.asm"
 %include "highway/traffic.asm"
+%include "ui/car_body.asm"
