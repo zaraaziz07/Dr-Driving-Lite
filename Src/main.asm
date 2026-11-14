@@ -88,26 +88,26 @@ car3col:    int 0x10
             cmp dx, 75
             jne car3row
 
+
             ; draw orange bonnet
-            mov ax, 0x0C20      ; orange pixel
-            mov dx, 170
+            mov ax, 0x0C20       ; orange pixel
+            xor bx, bx           ; page 0
+            mov dx, 155          ; starting row
+            mov si, 75           ; left boundary
+            mov di, 245          ; right boundary
 
-bonnetrow:  mov cx, 0
+bonnetrow:  mov cx, si           ; start from left boundary
 
-bonnetcol:  int 0x10
-            inc cx
-            cmp cx, 320
+bonnetcol:  int 0x10             ; draw orange pixel
+            inc cx              ; next column
+            cmp cx, di           ; reached right boundary?
             jne bonnetcol
 
-            inc dx
-            cmp dx, 190
+            dec si               ; expand bonnet to left
+            inc di               ; expand bonnet to right
+            inc dx               ; next row
+            cmp dx, 195
             jne bonnetrow
-
-            mov ah, 0           ; wait for keypress
-            int 0x16
-
-            mov ax, 0x0003      ; restore text mode
-            int 0x10
 
             mov ax, 0x4c00      ; terminate program
             int 0x21
