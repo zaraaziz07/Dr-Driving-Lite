@@ -42,6 +42,52 @@ lanes:      mov cx, 126         ; first lane line
             cmp dx, 170
             jne lanes
 
+            ; draw first traffic car - red
+            mov ax, 0x0C04
+            xor bx, bx
+            mov dx, 45
+
+car1row:    mov cx, 85
+
+car1col:    int 0x10
+            inc cx
+            cmp cx, 105
+            jne car1col
+
+            inc dx
+            cmp dx, 70
+            jne car1row
+
+            ; draw second traffic car - blue
+            mov ax, 0x0C01
+            mov dx, 80
+
+car2row:    mov cx, 149
+
+car2col:    int 0x10
+            inc cx
+            cmp cx, 171
+            jne car2col
+
+            inc dx
+            cmp dx, 110
+            jne car2row
+
+            ; draw third traffic car - green
+            mov ax, 0x0C02
+            mov dx, 45
+
+car3row:    mov cx, 216
+
+car3col:    int 0x10
+            inc cx
+            cmp cx, 238
+            jne car3col
+
+            inc dx
+            cmp dx, 75
+            jne car3row
+
             ; draw orange bonnet
             mov ax, 0x0C20      ; orange pixel
             mov dx, 170
