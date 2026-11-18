@@ -2,6 +2,13 @@
 ; Dr. Driving Lite - Phase 1
 [org 0x0100]
 jmp start
+
+COL_ORANGE  equ 35
+COL_DASH    equ 36
+COL_FUEL    equ 37
+COL_TIMERED equ 38
+COL_HUB     equ 39
+
 ; draw perspective road
 draw_road:
             mov ax, 0x0C08
@@ -26,7 +33,6 @@ roadcol:    int 0x10
             ret
 
 ; draw one pixel
-; CX = x, DX = y, AL = color
 draw_pixel:
             push ax
             push bx
@@ -45,8 +51,6 @@ draw_pixel:
 
 
 ; draw a filled rectangle
-; BX = x, DX = y
-; SI = width, BP = height, AL = color
 draw_rect:
             push ax
             push bx
@@ -82,6 +86,105 @@ rect_end:   pop bp
             pop ax
             ret
 		
+		set_colors:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+
+            mov si, color_table
+            mov di, 5                  
+
+setcol_next:
+            mov ax, 0x1010
+            mov bl, [si]              
+            mov bh, 0
+            mov dh, [si+1]             
+            mov ch, [si+2]             
+            mov cl, [si+3]             
+            int 0x10
+            add si, 4                 
+            dec di
+            jnz setcol_next
+
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+			
+			draw_bonnet:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov cx, 0                   ; cx = x, first column
+
+bon_col:    mov ax, cx
+            cmp ax, 160
+            jae bon_right
+            mov bx, 160
+            sub bx, ax                  ; left half:  bx = 160 - x
+            jmp bon_sq
+bon_right:  mov bx, ax
+            sub bx, 160                 ; right half: bx = x - 160
+
+bon_sq:     mov ax, bx
+            mul bx                      ; dx:ax = bx * bx
+            xor dx, dx                  ; zero upper half before DIV
+            mov bx, 1067
+            div bx                      ; ax = (x-160)^2 / 1067   (0..23)
+            add ax, 143                 ; ax = top y of this column
+
+            mov dx, ax                  ; DX = y
+            mov bp, 167
+            sub bp, ax                  ; BP = height = 167 - top
+            mov bx, cx                  ; BX = x
+            mov si, 1                   ; width = 1 pixel (a vertical line)
+            mov al, COL_ORANGE
+            call draw_rect
+
+            inc cx
+            cmp cx, 320
+            jne bon_col
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+
+draw_dashboard:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov bx, 0
+            mov dx, 167
+            mov si, 320
+            mov bp, 33
+            mov al, COL_DASH
+            call draw_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
 
 start:
             ; set graphics mode
@@ -103,6 +206,8 @@ start:
             mov ch, 43
             mov cl, 23
             int 0x10
+			
+			call set_colors
 
             ; draw light blue sky
             mov ax, 0xA000
@@ -120,6 +225,8 @@ start:
 
             ; draw perspective road
             call draw_road
+			call draw_bonnet
+            call draw_dashboard
 
             ; wait for keypress
             mov ah, 0x00
@@ -132,4 +239,8 @@ start:
             ; exit program
             mov ax, 0x4c00
             int 0x21
-
+color_table:
+            db 35, 58, 30,  8          
+            db 36,  9,  9, 11         
+            db 37, 15, 50, 24          
+            db 38, 56, 17, 10         
