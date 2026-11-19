@@ -15,27 +15,57 @@ HUB_R2      equ 121
 RING_IN2    equ 1225
 RING_OUT2   equ 1764
 
+
 ; draw perspective road
 draw_road:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
             mov ax, 0x0C08
             xor bx, bx
-            mov dx, 100
-            mov si, 140
-            mov di, 180
+            mov dx, 86
+            mov si, 150
+            mov di, 170
+            xor bp, bp
 
-roadrow:    mov cx, si
+roadrow:
+            mov cx, si
 
-roadcol:    int 0x10
+roadcol:
+            int 0x10
             inc cx
             cmp cx, di
             jne roadcol
 
-            sub si, 2
-            add di, 2
+            ; widen road gradually
+            dec si
+            inc di
+            inc bp
+
+            cmp bp, 3
+            jne roadnext
+
+            dec si
+            inc di
+            xor bp, bp
+
+roadnext:
             inc dx
-            cmp dx, 170
+            cmp dx, 167
             jne roadrow
 
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
             ret
 
 ; draw one pixel
@@ -49,6 +79,98 @@ draw_pixel:
             xor bx, bx
             int 0x10
 
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+			
+
+; draw anti-aliased road boundary lines
+draw_road_edges:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            mov dx, 86
+            mov si, 150
+            mov di, 170
+            xor bp, bp
+
+edge_row:
+            cmp bp, 0
+            je edge_full
+
+            cmp bp, 1
+            je edge_phase1
+
+            ; phase 2: more colour outside road
+            mov al, 56
+            mov bl, 57
+            jmp edge_blend
+
+edge_phase1:
+            ; phase 1: more colour inside road
+            mov al, 54
+            mov bl, 55
+
+edge_blend:
+            ; left pixel inside road
+            mov cx, si
+            call draw_pixel
+
+            ; right pixel inside road
+            mov cx, di
+            dec cx
+            call draw_pixel
+
+            ; left pixel over grass
+            mov al, bl
+            mov cx, si
+            dec cx
+            call draw_pixel
+
+            ; right pixel over grass
+            mov cx, di
+            call draw_pixel
+
+            jmp edge_next
+
+edge_full:
+            ; full white where line fits one pixel
+            mov al, 15
+
+            mov cx, si
+            call draw_pixel
+
+            mov cx, di
+            dec cx
+            call draw_pixel
+
+edge_next:
+            dec si
+            inc di
+            inc bp
+
+            cmp bp, 3
+            jne edge_continue
+
+            dec si
+            inc di
+            xor bp, bp
+
+edge_continue:
+            inc dx
+            cmp dx, 167
+            jne edge_row
+
+            pop bp
+            pop di
+            pop si
             pop dx
             pop cx
             pop bx
@@ -101,7 +223,7 @@ set_colors:
             push di
 
             mov si, color_table
-            mov di, 17                  ; number of rows in color_table
+            mov di, 26             ; number of rows in color_table
 
 setcol_next:
             mov ax, 0x1010
@@ -297,50 +419,177 @@ lane_continue:
             pop bx
             pop ax
             ret
-
-; draw three stationary traffic cars
+			
+; draw smooth stationary traffic cars
 draw_traffic:
             push ax
             push bx
+            push cx
             push dx
             push si
             push bp
 
-            ; left traffic car - red
-            mov bx, 110
-            mov dx, 117
-            mov si, 18
-            mov bp, 17
-            mov al, 4
+            ; BLUE CAR BODY
+            mov al, 52
+
+            ; rounded upper edge
+            mov bx, 132
+            mov dx, 96
+            mov si, 25
+            mov bp, 1
             call draw_rect
 
-            ; middle traffic car - blue
-            mov bx, 149
-            mov dx, 124
-            mov si, 22
+            mov bx, 130
+            mov dx, 97
+            mov si, 29
+            mov bp, 1
+            call draw_rect
+
+            ; main body
+            mov bx, 129
+            mov dx, 98
+            mov si, 31
             mov bp, 16
-            mov al, 1
             call draw_rect
 
-            ; right traffic car - green
-            mov bx, 190
-            mov dx, 117
-            mov si, 13
-            mov bp, 13
-            mov al, 2
+            ; rounded bottom edge
+            mov bx, 130
+            mov dx, 114
+            mov si, 29
+            mov bp, 1
+            call draw_rect
+
+            mov bx, 132
+            mov dx, 115
+            mov si, 25
+            mov bp, 1
+            call draw_rect
+
+            ; softer blue corners
+            mov al, 59
+            mov dx, 96
+            mov cx, 131
+            call draw_pixel
+            mov cx, 157
+            call draw_pixel
+
+            mov dx, 97
+            mov cx, 129
+            call draw_pixel
+            mov cx, 159
+            call draw_pixel
+
+            mov dx, 114
+            mov cx, 129
+            call draw_pixel
+            mov cx, 159
+            call draw_pixel
+
+            mov dx, 115
+            mov cx, 131
+            call draw_pixel
+            mov cx, 157
+            call draw_pixel
+
+            ; large dark rear window
+            mov bx, 134
+            mov dx, 99
+            mov si, 21
+            mov bp, 8
+            mov al, 58
+            call draw_rect
+			
+            ; left taillight
+            mov bx, 130
+            mov dx, 109
+            mov si, 5
+            mov bp, 4
+            mov al, 12
+            call draw_rect
+
+            ; right taillight
+            mov bx, 154
+            call draw_rect
+
+
+            ; TEAL CAR BODY
+            mov al, 53
+
+            ; rounded upper edge
+            mov bx, 176
+            mov dx, 91
+            mov si, 14
+            mov bp, 1
+            call draw_rect
+
+            mov bx, 175
+            mov dx, 92
+            mov si, 16
+            mov bp, 1
+            call draw_rect
+
+            ; main body
+            mov bx, 174
+            mov dx, 93
+            mov si, 18
+            mov bp, 7
+            call draw_rect
+
+            ; rounded bottom edge
+            mov bx, 175
+            mov dx, 100
+            mov si, 16
+            mov bp, 1
+            call draw_rect
+
+            ; softer teal corners
+            mov al, 60
+            mov dx, 91
+            mov cx, 175
+            call draw_pixel
+            mov cx, 190
+            call draw_pixel
+
+            mov dx, 92
+            mov cx, 174
+            call draw_pixel
+            mov cx, 191
+            call draw_pixel
+
+            mov dx, 100
+            mov cx, 174
+            call draw_pixel
+            mov cx, 191
+            call draw_pixel
+
+            ; large rear window
+            mov bx, 177
+            mov dx, 94
+            mov si, 12
+            mov bp, 4
+            mov al, 58
+            call draw_rect
+
+            ; left taillight
+            mov bx, 175
+            mov dx, 98
+            mov si, 3
+            mov bp, 2
+            mov al, 12
+            call draw_rect
+			
+            ; right taillight
+            mov bx, 188
             call draw_rect
 
             pop bp
             pop si
             pop dx
+            pop cx
             pop bx
             pop ax
             ret
-			
-			; print a zero-terminated string with BIOS teletype (INT 10h, AH=0Eh)
-; same idea as the notes: parameters are pushed on the stack
-;   push string address / push row / push col / push colour / call print_str
-; row and col are on the 40 x 25 TEXT grid (each character is 8x8 pixels)
+
 print_str:
             push bp
             mov bp, sp
@@ -755,23 +1004,26 @@ start:
             mov es, ax
             xor di, di
             mov al, 33
-            mov cx, 32000
+            mov cx, 27520
             cld
             rep stosb
 
             ; draw soft green ground
             mov al, 34
-            mov cx, 32000
+            mov cx, 36480
             rep stosb
+			
+			; draw perspective road
+			call draw_road
 
-            ; draw perspective road
-            call draw_road
+			; draw road boundaries	
+			call draw_road_edges
 
-            ; draw three lanes
-            call draw_lanes
-
-			;draw traffic
-			call draw_traffic
+			; draw three lanes
+			call draw_lanes
+			
+			; draw traffic cars
+            call draw_traffic
 			
             ; draw bonnet and dashboard
             call draw_bonnet
@@ -810,7 +1062,15 @@ color_table:
             db 49,  7,  7,  8
             db 50,  5,  5,  6
             db 51,  2,  2,  3
-
+			db 52,  9, 24, 50    ; traffic blue
+			db 53,  5, 36, 35    ; traffic teal green
+			db 54, 49, 49, 49    ; 2/3 white over road
+            db 55, 40, 50, 36    ; 1/3 white over grass
+            db 56, 35, 35, 35    ; 1/3 white over road
+            db 57, 51, 56, 50    ; 2/3 white over grass
+			db 58,  7, 17, 29    ; dark blue car windows
+            db 59, 14, 23, 36    ; blended blue edges
+            db 60, 13, 29, 28    ; blended teal edges
 
 str_kmh:    db 'km/h', 0
 str_fuel:   db 'FUEL', 0
