@@ -1,4 +1,3 @@
-
 ; Dr. Driving Lite - Phase 1
 [org 0x0100]
 jmp start
@@ -86,10 +85,9 @@ draw_pixel:
             ret
 			
 
-; draw anti-aliased road boundary lines
+; draw smooth white road boundaries
 draw_road_edges:
             push ax
-            push bx
             push cx
             push dx
             push si
@@ -98,85 +96,95 @@ draw_road_edges:
 
             mov dx, 86
             mov si, 150
-            mov di, 170
+            mov di, 169
             xor bp, bp
 
 edge_row:
-            cmp bp, 0
-            je edge_full
-
-            cmp bp, 1
-            je edge_phase1
-
-            ; phase 2: more colour outside road
-            mov al, 56
-            mov bl, 57
-            jmp edge_blend
-
-edge_phase1:
-            ; phase 1: more colour inside road
-            mov al, 54
-            mov bl, 55
-
-edge_blend:
-            ; left pixel inside road
-            mov cx, si
-            call draw_pixel
-
-            ; right pixel inside road
-            mov cx, di
-            dec cx
-            call draw_pixel
-
-            ; left pixel over grass
-            mov al, bl
-            mov cx, si
-            dec cx
-            call draw_pixel
-
-            ; right pixel over grass
-            mov cx, di
-            call draw_pixel
-
-            jmp edge_next
-
-edge_full:
-            ; full white where line fits one pixel
+            ; white boundary on both sides
             mov al, 15
+            mov cx, si
+            call draw_pixel
+
+            mov cx, di
+            call draw_pixel
+
+            ; make nearer boundaries wider
+            cmp dx, 125
+            jb edge_far
 
             mov cx, si
+            inc cx
             call draw_pixel
 
             mov cx, di
             dec cx
             call draw_pixel
 
-edge_next:
+            ; smooth inner edges over road
+            mov al, 54
+            mov cx, si
+            add cx, 2
+            call draw_pixel
+
+            mov cx, di
+            sub cx, 2
+            call draw_pixel
+            jmp edge_grass
+
+edge_far:
+            ; thin distant boundaries
+            mov al, 54
+
+            mov cx, si
+            inc cx
+            call draw_pixel
+
+            mov cx, di
+            dec cx
+            call draw_pixel
+
+edge_grass:
+            ; blend outer edges with grass
+            mov al, 55
+            cmp bp, 2
+            jne edge_outer
+            mov al, 57
+
+edge_outer:
+            mov cx, si
+            dec cx
+            call draw_pixel
+
+            mov cx, di
+            inc cx
+            call draw_pixel
+
+            ; exactly match draw_road perspective
             dec si
             inc di
             inc bp
 
             cmp bp, 3
-            jne edge_continue
+            jne edge_advance
 
             dec si
             inc di
             xor bp, bp
 
-edge_continue:
+edge_advance:
             inc dx
             cmp dx, 167
-            jne edge_row
+            je edges_done
+            jmp edge_row
 
+edges_done:
             pop bp
             pop di
             pop si
             pop dx
             pop cx
-            pop bx
             pop ax
             ret
-
 
 ; draw a filled rectangle
 draw_rect:
@@ -343,83 +351,130 @@ draw_dashboard:
             pop bx
             pop ax
             ret
-			
-; draw dashed white lane markings
+
+
+
+; draw straight white perspective lane markings
 draw_lanes:
             push ax
-            push bx
             push cx
             push dx
             push si
             push di
             push bp
 
-            mov dx, 105
-            mov si, 150
-            mov di, 170
+            mov dx, 86
+            mov si, 156
+            mov di, 163
             xor bp, bp
 
 lane_row:
-            ; decide where to draw dashes
-            cmp dx, 110
-            jb lane_skip
+            ; first distant dash
+            cmp dx, 97
+            jb lane_gap
 
-            cmp dx, 120
+            cmp dx, 107
             jb lane_draw
 
-            cmp dx, 130
-            jb lane_skip
+            ; second dash
+            cmp dx, 111
+            jb lane_gap
 
-            cmp dx, 144
+            cmp dx, 124
             jb lane_draw
 
-            cmp dx, 154
-            jb lane_skip
+            ; third longer dash
+            cmp dx, 128
+            jb lane_gap
 
-            cmp dx, 168
+            cmp dx, 143
             jb lane_draw
 
-            jmp lane_skip
+lane_gap:
+            jmp lane_advance
 
 lane_draw:
+            ; solid white centre
             mov al, 15
 
-            ; left lane divider - 2 pixels thick
             mov cx, si
             call draw_pixel
-            inc cx
-            call draw_pixel
 
-            ; right lane divider - 2 pixels thick
             mov cx, di
             call draw_pixel
+
+            ; middle and near dashes are wider
+            cmp dx, 111
+            jb lane_soft
+
+            mov cx, si
             inc cx
             call draw_pixel
 
-lane_skip:
-            ; move lines gradually outward
-            add bp, 2
-            cmp bp, 3
-            jb lane_continue
+            mov cx, di
+            dec cx
+            call draw_pixel
 
-            sub bp, 3
+            ; nearest dash is widest
+            cmp dx, 128
+            jb lane_soft
+
+            mov cx, si
+            dec cx
+            call draw_pixel
+
+            mov cx, di
+            inc cx
+            call draw_pixel
+
+lane_soft:
+            ; blend the outside edges over road
+            mov al, 56
+
+            mov cx, si
+            cmp dx, 128
+            jb lane_left_soft
+            dec cx
+
+lane_left_soft:
+            dec cx
+            call draw_pixel
+
+            mov cx, di
+            cmp dx, 128
+            jb lane_right_soft
+            inc cx
+
+lane_right_soft:
+            inc cx
+            call draw_pixel
+
+lane_advance:
+            ; lane slope follows road widening
+            add bp, 4
+
+            cmp bp, 9
+            jb lane_next
+
+            sub bp, 9
             dec si
             inc di
 
-lane_continue:
+lane_next:
             inc dx
-            cmp dx, 170
-            jne lane_row
+            cmp dx, 143
+            je lanes_done
+            jmp lane_row
 
+lanes_done:
             pop bp
             pop di
             pop si
             pop dx
             pop cx
-            pop bx
             pop ax
             ret
-			
+
 ; draw smooth stationary traffic cars
 draw_traffic:
             push ax
