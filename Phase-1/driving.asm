@@ -95,7 +95,7 @@ rect_end:   pop bp
             push di
 
             mov si, color_table
-            mov di, 5                  
+            mov di, 4                 
 
 setcol_next:
             mov ax, 0x1010
@@ -163,8 +163,6 @@ bon_sq:     mov ax, bx
             pop ax
             ret
 
-
-
 draw_dashboard:
             push ax
             push bx
@@ -177,6 +175,121 @@ draw_dashboard:
             mov si, 320
             mov bp, 33
             mov al, COL_DASH
+            call draw_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+			
+; draw dashed white lane markings
+draw_lanes:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            mov dx, 105
+            mov si, 150
+            mov di, 170
+            xor bp, bp
+
+lane_row:
+            ; decide where to draw dashes
+            cmp dx, 110
+            jb lane_skip
+
+            cmp dx, 120
+            jb lane_draw
+
+            cmp dx, 130
+            jb lane_skip
+
+            cmp dx, 144
+            jb lane_draw
+
+            cmp dx, 154
+            jb lane_skip
+
+            cmp dx, 168
+            jb lane_draw
+
+            jmp lane_skip
+
+lane_draw:
+            mov al, 15
+
+            ; left lane divider - 2 pixels thick
+            mov cx, si
+            call draw_pixel
+            inc cx
+            call draw_pixel
+
+            ; right lane divider - 2 pixels thick
+            mov cx, di
+            call draw_pixel
+            inc cx
+            call draw_pixel
+
+lane_skip:
+            ; move lines gradually outward
+            add bp, 2
+            cmp bp, 3
+            jb lane_continue
+
+            sub bp, 3
+            dec si
+            inc di
+
+lane_continue:
+            inc dx
+            cmp dx, 170
+            jne lane_row
+
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; draw three stationary traffic cars
+draw_traffic:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            ; left traffic car - red
+            mov bx, 110
+            mov dx, 117
+            mov si, 18
+            mov bp, 17
+            mov al, 4
+            call draw_rect
+
+            ; middle traffic car - blue
+            mov bx, 149
+            mov dx, 124
+            mov si, 22
+            mov bp, 16
+            mov al, 1
+            call draw_rect
+
+            ; right traffic car - green
+            mov bx, 190
+            mov dx, 117
+            mov si, 13
+            mov bp, 13
+            mov al, 2
             call draw_rect
 
             pop bp
@@ -225,7 +338,15 @@ start:
 
             ; draw perspective road
             call draw_road
-			call draw_bonnet
+
+            ; draw three lanes
+            call draw_lanes
+
+			;draw traffic
+			call draw_traffic
+			
+            ; draw bonnet and dashboard
+            call draw_bonnet
             call draw_dashboard
 
             ; wait for keypress
