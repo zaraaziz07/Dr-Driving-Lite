@@ -674,7 +674,7 @@ draw_speedbox:
             mov dx, 177
             mov al, COL_GOLD
             mov ah, 2                   ; scale 2
-            mov cl, 1                   ; slightly bold
+            mov cl, 0            ; slightly bold
             call draw_text
 
             mov si, str_kmh             ; tiny km/h under the digits
@@ -963,7 +963,7 @@ draw_topinfo:
             mov dx, 5
             mov al, 15
             mov ah, 1
-            mov cl, 1                   ; bold
+            mov cl, 0              ; bold
             call draw_text
 
             mov si, str_score
@@ -971,7 +971,7 @@ draw_topinfo:
             mov dx, 12
             mov al, COL_GOLD
             mov ah, 1
-            mov cl, 1                   ; bold
+            mov cl, 0                  ; bold
             call draw_text
 
             pop si
