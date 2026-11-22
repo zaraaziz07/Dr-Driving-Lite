@@ -7,6 +7,7 @@ COL_DASH    equ 36
 COL_FUEL    equ 37
 COL_TIMERED equ 38
 COL_HUB     equ 39
+COL_GOLD    equ 61
 
 WHEEL_X     equ 300
 WHEEL_Y     equ 178
@@ -231,7 +232,7 @@ set_colors:
             push di
 
             mov si, color_table
-            mov di, 26             ; number of rows in color_table
+            mov di, 27             ; number of rows in color_table
 
 setcol_next:
             mov ax, 0x1010
@@ -645,105 +646,11 @@ draw_traffic:
             pop ax
             ret
 
-print_str:
-            push bp
-            mov bp, sp
-            push ax
-            push bx
-            push dx
-            push si
-            push di
-
-            cld
-            mov dh, [bp+8]              ; row
-            mov dl, [bp+6]              ; column
-            mov si, [bp+10]             ; address of the string
-            mov di, [bp+4]              ; colour
-            mov ah, 0x02                ; set cursor position
-            mov bh, 0
-            int 0x10
-
-ps_next:    lodsb                       ; al = next character
-            cmp al, 0
-            je ps_done
-            mov ah, 0x0E                ; print one character
-            mov bx, di                  ; bl = colour, bh = 0
-            int 0x10
-            jmp ps_next
-
-ps_done:    pop di
-            pop si
-            pop dx
-            pop bx
-            pop ax
-            pop bp
-            ret 8
-
-
-; print a number (printnum algorithm from the notes: divide by 10,
-; push the digits, pop them back in the right order)
-;   push number / push min digits / push row / push col / push colour
-;   call print_num          (min digits 3 turns 78 into 078)
-print_num:
-            push bp
-            mov bp, sp
-            push ax
-            push bx
-            push cx
-            push dx
-            push si
-            push di
-
-            mov si, [bp+4]              ; colour
-            mov di, [bp+10]             ; minimum number of digits
-            mov cx, [bp+12]             ; the number
-            mov dh, [bp+8]              ; row
-            mov dl, [bp+6]              ; column
-            mov ah, 0x02
-            mov bh, 0
-            int 0x10                    ; place the cursor
-
-            mov ax, cx                  ; ax = number
-            mov bx, 10
-            xor cx, cx                  ; digit counter
-
-pn_digit:   xor dx, dx
-            div bx                      ; ax = quotient, dx = digit
-            add dl, 0x30                ; digit -> ASCII
-            push dx
-            inc cx
-            cmp ax, 0
-            jne pn_digit
-
-pn_pad:     cmp cx, di                  ; fewer digits than wanted?
-            jae pn_show
-            mov dx, 0x30                ; add a leading '0'
-            push dx
-            inc cx
-            jmp pn_pad
-
-pn_show:    pop ax                      ; al = ASCII digit
-            mov ah, 0x0E
-            mov bx, si                  ; colour
-            push cx
-            int 0x10
-            pop cx
-            loop pn_show
-
-            pop di
-            pop si
-            pop dx
-            pop cx
-            pop bx
-            pop ax
-            pop bp
-            ret 10
-
-
-; digital speed box with the fixed value 078 km/h
+; digital speed box: gold "078" (2x size) and small "km/h"
 draw_speedbox:
             push ax
             push bx
+            push cx
             push dx
             push si
             push bp
@@ -762,31 +669,36 @@ draw_speedbox:
             mov al, 0
             call draw_rect
 
-            push word 78                ; number
-            push word 3                 ; at least 3 digits -> 078
-            push word 22                ; row
-            push word 14                ; column
-            push word 14                ; yellow
-            call print_num
+            mov si, str_078             ; big gold digits
+            mov bx, 115
+            mov dx, 177
+            mov al, COL_GOLD
+            mov ah, 2                   ; scale 2
+            mov cl, 1                   ; slightly bold
+            call draw_text
 
-            push word str_kmh
-            push word 23
-            push word 14
-            push word 15                ; white
-            call print_str
+            mov si, str_kmh             ; tiny km/h under the digits
+            mov bx, 120
+            mov dx, 189
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
 
             pop bp
             pop si
             pop dx
+            pop cx
             pop bx
             pop ax
             ret
 
 
-; half-full fuel bar with the labels FUEL, E and F
+; half-full fuel bar with tiny labels FUEL, E and F
 draw_fuelbar:
             push ax
             push bx
+            push cx
             push dx
             push si
             push bp
@@ -812,36 +724,38 @@ draw_fuelbar:
             mov al, COL_FUEL
             call draw_rect
 
-            push word str_fuel
-            push word 21
-            push word 22
-            push word 15
-            call print_str
+            mov si, str_fuel            ; FUEL above the bar
+            mov bx, 174
+            mov dx, 172
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
 
-            push word str_e
-            push word 24
-            push word 22
-            push word 15
-            call print_str
+            mov si, str_e               ; E under the left end
+            mov bx, 175
+            mov dx, 192
+            call draw_text
 
-            push word str_f
-            push word 24
-            push word 29
-            push word 15
-            call print_str
+            mov si, str_f               ; F under the right end
+            mov bx, 231
+            mov dx, 192
+            call draw_text
 
             pop bp
             pop si
             pop dx
+            pop cx
             pop bx
             pop ax
             ret
 
 
-; fixed time bar on the left side with the label "Time"
+; fixed time bar on the left side with the tiny label "Time"
 draw_timebar:
             push ax
             push bx
+            push cx
             push dx
             push si
             push bp
@@ -860,18 +774,23 @@ draw_timebar:
             mov al, COL_TIMERED
             call draw_rect
 
-            push word str_time
-            push word 1
-            push word 0
-            push word 15
-            call print_str
+            mov si, str_time
+            mov bx, 4
+            mov dx, 12
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
 
             pop bp
             pop si
             pop dx
+            pop cx
             pop bx
             pop ax
             ret
+
+
 
 
 ; steering wheel on the right: a black ring, two spokes and a grey hub.
@@ -1029,6 +948,156 @@ wheel_next: inc cx
             pop bx
             pop ax
             ret
+			
+			
+; top-left text: white "DIST 420 / 1000 m" and gold "SCORE 4793"
+draw_topinfo:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+
+            mov si, str_dist
+            mov bx, 24
+            mov dx, 5
+            mov al, 15
+            mov ah, 1
+            mov cl, 1                   ; bold
+            call draw_text
+
+            mov si, str_score
+            mov bx, 24
+            mov dx, 12
+            mov al, COL_GOLD
+            mov ah, 1
+            mov cl, 1                   ; bold
+            call draw_text
+
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; draw a zero-terminated string with the tiny font
+;   SI = string address     BX = x     DX = y (top-left corner)
+;   AL = colour             AH = scale (1 = 3x5 pixels, 2 = 6x10 ...)
+;   CL = extra width (0 normal, 1 slightly bold)
+draw_text:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            mov [tx_x], bx
+            mov [tx_y], dx
+            mov [tx_col], al
+            mov [tx_scale], ah
+            mov [tx_ex], cl
+
+dt_next:    mov al, [si]
+            cmp al, 0
+            je dt_done
+            inc si
+            push si
+            call draw_glyph             ; al = character
+            pop si
+
+            mov al, [tx_scale]          ; move right by 4*scale + extra
+            mov ah, 0
+            shl ax, 1
+            shl ax, 1
+            mov bl, [tx_ex]
+            mov bh, 0
+            add ax, bx
+            add [tx_x], ax
+            jmp dt_next
+
+dt_done:    pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; draw one character (AL) at [tx_x],[tx_y]
+; Each character in font_table = 1 letter + 5 row bytes (3 bits each).
+; Every lit bit becomes a small filled rectangle (scale x scale).
+draw_glyph:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            mov si, font_table
+dg_find:    cmp byte [si], 0            ; end of table: unknown char / space
+            je dg_done
+            cmp [si], al
+            je dg_found
+            add si, 6
+            jmp dg_find
+
+dg_found:   inc si                      ; si -> first row byte
+            mov di, si
+            mov byte [tx_r], 0
+
+dg_row:     mov bl, [di]                ; the 3 bits of this row
+            xor cx, cx                  ; cx = column 0..2
+
+dg_col:     test bl, 4                  ; leftmost pixel of the row lit?
+            jz dg_skip
+            push bx
+
+            mov al, [tx_scale]
+            mov ah, 0
+            mov bp, ax                  ; bp = scale = height of the block
+            mov ax, cx
+            mul bp
+            add ax, [tx_x]
+            mov bx, ax                  ; bx = x
+            mov al, [tx_r]
+            mov ah, 0
+            mul bp
+            add ax, [tx_y]
+            mov dx, ax                  ; dx = y
+            mov si, bp
+            mov al, [tx_ex]
+            mov ah, 0
+            add si, ax                  ; si = width = scale + extra
+            mov al, [tx_col]
+            call draw_rect
+
+            pop bx
+dg_skip:    shl bl, 1                   ; next pixel moves into bit 2
+            inc cx
+            cmp cx, 3
+            jne dg_col
+
+            inc di
+            inc byte [tx_r]
+            cmp byte [tx_r], 5
+            jne dg_row
+
+dg_done:    pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
 
 
 start:
@@ -1087,6 +1156,7 @@ start:
             call draw_fuelbar
             call draw_timebar
             call draw_wheel   
+			call draw_topinfo
 
             ; wait for keypress
             mov ah, 0x00
@@ -1126,9 +1196,52 @@ color_table:
 			db 58,  7, 17, 29    ; dark blue car windows
             db 59, 14, 23, 36    ; blended blue edges
             db 60, 13, 29, 28    ; blended teal edges
+			db 61, 62, 50, 10
 
+str_078:    db '078', 0
 str_kmh:    db 'km/h', 0
 str_fuel:   db 'FUEL', 0
 str_e:      db 'E', 0
 str_f:      db 'F', 0
 str_time:   db 'Time', 0
+str_dist:   db 'DIST 420 / 1000 m', 0
+str_score:  db 'SCORE 4793', 0
+
+; variables used by draw_text / draw_glyph
+tx_x:       dw 0
+tx_y:       dw 0
+tx_col:     db 0
+tx_scale:   db 1
+tx_ex:      db 0
+tx_r:       db 0
+
+; tiny 3x5 font: letter, then 5 rows (bit 2 = left pixel, bit 0 = right)
+font_table:
+            db '0', 0b111,0b101,0b101,0b101,0b111
+            db '1', 0b010,0b110,0b010,0b010,0b111
+            db '2', 0b111,0b001,0b111,0b100,0b111
+            db '3', 0b111,0b001,0b111,0b001,0b111
+            db '4', 0b101,0b101,0b111,0b001,0b001
+            db '5', 0b111,0b100,0b111,0b001,0b111
+            db '6', 0b111,0b100,0b111,0b101,0b111
+            db '7', 0b111,0b001,0b001,0b010,0b010
+            db '8', 0b111,0b101,0b111,0b101,0b111
+            db '9', 0b111,0b101,0b111,0b001,0b111
+            db 'C', 0b111,0b100,0b100,0b100,0b111
+            db 'D', 0b110,0b101,0b101,0b101,0b110
+            db 'E', 0b111,0b100,0b111,0b100,0b111
+            db 'F', 0b111,0b100,0b111,0b100,0b100
+            db 'I', 0b111,0b010,0b010,0b010,0b111
+            db 'L', 0b100,0b100,0b100,0b100,0b111
+            db 'O', 0b111,0b101,0b101,0b101,0b111
+            db 'R', 0b110,0b101,0b110,0b101,0b101
+            db 'S', 0b111,0b100,0b111,0b001,0b111
+            db 'T', 0b111,0b010,0b010,0b010,0b010
+            db 'U', 0b101,0b101,0b101,0b101,0b111
+            db 'e', 0b011,0b101,0b111,0b100,0b011
+            db 'h', 0b100,0b100,0b110,0b101,0b101
+            db 'i', 0b010,0b000,0b010,0b010,0b010
+            db 'k', 0b100,0b101,0b110,0b101,0b101
+            db 'm', 0b000,0b111,0b111,0b101,0b101
+            db '/', 0b001,0b001,0b010,0b100,0b100
+            db 0                        ; end of table
