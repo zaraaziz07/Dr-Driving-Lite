@@ -37,9 +37,9 @@ roadrow:
             mov cx, si
 
 roadcol:
-            int 0x10
-            inc cx
-            cmp cx, di
+            call draw_pixel
+            inc cx         
+			cmp cx, di
             jne roadcol
 
             ; widen road gradually
@@ -67,24 +67,79 @@ roadnext:
             pop bx
             pop ax
             ret
+			
 
-; draw one pixel
+; draw a pixel to the screen or traffic buffer
 draw_pixel:
             push ax
             push bx
             push cx
             push dx
+            push di
+            push es
 
-            mov ah, 0x0C
-            xor bx, bx
-            int 0x10
+            ; adjust moving traffic position
+            cmp byte [car_drawing], 0
+            je pixel_shift_done
 
+            add dx, [car_shift]
+
+pixel_shift_done:
+            cmp cx, 320
+            jae pixel_end
+
+            mov bl, al
+
+            ; choose traffic buffer or screen
+            cmp byte [car_buffer_mode], 0
+            je pixel_screen
+
+            ; traffic buffer stores rows 86 to 142
+            cmp dx, 86
+            jb pixel_end
+
+            cmp dx, 143
+            jae pixel_end
+
+            sub dx, 86
+
+            ; calculate position in traffic buffer
+            mov ax, dx
+            mov di, 320
+            mul di
+            add ax, cx
+            add ax, traffic_frame
+            mov di, ax
+
+            push cs
+            pop es
+            mov [es:di], bl
+
+            jmp pixel_end
+
+pixel_screen:
+            cmp dx, 200
+            jae pixel_end
+
+            ; calculate screen position
+            mov ax, dx
+            mov di, 320
+            mul di
+            add ax, cx
+            mov di, ax
+
+            mov ax, 0xA000
+            mov es, ax
+            mov [es:di], bl
+
+pixel_end:
+            pop es
+            pop di
             pop dx
             pop cx
             pop bx
             pop ax
             ret
-			
 
 ; draw smooth white road boundaries
 draw_road_edges:
@@ -484,7 +539,12 @@ draw_traffic:
             push dx
             push si
             push bp
+            ; position of blue car
+            mov byte [car_drawing], 1
 
+            mov ax, [car1_y]
+            sub ax, 96
+            mov [car_shift], ax
             ; BLUE CAR BODY
             mov al, 52
 
@@ -567,7 +627,10 @@ draw_traffic:
             mov bx, 154
             call draw_rect
 
-
+            ; position of teal car
+            mov ax, [car2_y]
+            sub ax, 91
+            mov [car_shift], ax
             ; TEAL CAR BODY
             mov al, 53
 
@@ -638,6 +701,7 @@ draw_traffic:
             mov bx, 188
             call draw_rect
 
+            mov byte [car_drawing], 0
             pop bp
             pop si
             pop dx
@@ -1175,6 +1239,246 @@ gear_set:   mov [str_gear], al
             pop ax
             ret
 
+; move traffic toward the player
+move_traffic:
+            push ax
+
+            ; cars move only when speed is above zero
+            cmp byte [speed], 0
+            je traffic_done
+
+            ; move both cars downward
+            add word [car1_y], 2
+            add word [car2_y], 2
+
+            ; repeat when cars get close
+            cmp word [car1_y], 122
+            jbe traffic_done
+
+            mov word [car1_y], 96
+            mov word [car2_y], 91
+
+traffic_done:
+            pop ax
+            ret
+
+
+; redraw the complete game screen
+draw_scene:
+            push ax
+            push cx
+            push di
+            push es
+
+            ; clear screen with sky and grass
+            mov ax, 0xA000
+            mov es, ax
+            xor di, di
+
+            mov al, 33
+            mov cx, 27520
+            cld
+            rep stosb
+
+            mov al, 34
+            mov cx, 36480
+            rep stosb
+
+            ; draw highway
+            call draw_road
+            call draw_road_edges
+            call draw_lanes
+
+            ; save the empty road before drawing cars
+            call save_road_background
+
+            call draw_traffic
+
+            ; draw car dashboard and information
+            call draw_bonnet
+            call draw_dashboard
+            call draw_speedbox
+            call draw_fuelbar
+            call draw_timebar
+            call draw_wheel
+            call draw_topinfo
+            call show_state
+
+            pop es
+            pop di
+            pop cx
+            pop ax
+            ret
+			
+
+; prepare complete traffic frame before displaying
+redraw_traffic:
+            push ax
+            push cx
+            push si
+            push di
+            push ds
+            push es
+
+            ; copy empty road to traffic buffer
+            mov ax, cs
+            mov ds, ax
+            mov es, ax
+
+            mov si, road_background
+            mov di, traffic_frame
+
+            mov cx, 9120
+            cld
+            rep movsw
+
+            ; draw both cars into the buffer
+            mov byte [car_buffer_mode], 1
+            call draw_traffic
+            mov byte [car_buffer_mode], 0
+
+            ; copy completed frame to video memory
+            mov ax, 0xA000
+            mov es, ax
+
+            mov si, traffic_frame
+            mov di, 27520
+            mov cx, 9120
+
+            cld
+            rep movsw
+
+            pop es
+            pop ds
+            pop di
+            pop si
+            pop cx
+            pop ax
+            ret
+
+; save the road without traffic cars
+save_road_background:
+            push ax
+            push cx
+            push si
+            push di
+            push ds
+            push es
+
+            mov ax, 0xA000
+            mov ds, ax
+            mov si, 27520
+
+            push cs
+            pop es
+            mov di, road_background
+
+            mov cx, 9120
+            cld
+            rep movsw
+
+            pop es
+            pop ds
+            pop di
+            pop si
+            pop cx
+            pop ax
+            ret
+
+; restore the original road background
+restore_road_background:
+            push ax
+            push cx
+            push si
+            push di
+            push ds
+            push es
+
+            push cs
+            pop ds
+            mov si, road_background
+
+            mov ax, 0xA000
+            mov es, ax
+            mov di, 27520
+
+            mov cx, 9120
+            cld
+            rep movsw
+
+            pop es
+            pop ds
+            pop di
+            pop si
+            pop cx
+            pop ax
+            ret
+
+
+; update only the speedometer digits
+draw_speed_digits:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            ; erase previous speed digits
+            mov bx, 115
+            mov dx, 177
+            mov si, 24
+            mov bp, 10
+            mov al, 0
+            call draw_rect
+
+            ; draw updated speed digits
+            mov si, str_speed
+            mov bx, 115
+            mov dx, 177
+            mov al, COL_GOLD
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; move traffic automatically using BIOS timer
+traffic_tick:
+            push ax
+            push cx
+            push dx
+
+            ; stop traffic when speed is zero
+            cmp byte [speed], 0
+            je tick_done
+
+            ; read BIOS timer
+            mov ah, 0x00
+            int 0x1A
+
+            ; check if 2 timer ticks have passed
+            mov ax, dx
+            sub ax, [last_tick]
+            cmp ax, 2
+            jb tick_done
+
+            mov [last_tick], dx
+
+            call move_traffic
+            call redraw_traffic
+
+tick_done:
+            pop dx
+            pop cx
+            pop ax
+            ret
 
 start:
             ; set graphics mode
@@ -1198,47 +1502,17 @@ start:
             int 0x10
 			
 			call set_colors
-
-            ; draw light blue sky
-            mov ax, 0xA000
-            mov es, ax
-            xor di, di
-            mov al, 33
-            mov cx, 27520
-            cld
-            rep stosb
-
-            ; draw soft green ground
-            mov al, 34
-            mov cx, 36480
-            rep stosb
-			
-			; draw perspective road
-			call draw_road
-
-			; draw road boundaries	
-			call draw_road_edges
-
-			; draw three lanes
-			call draw_lanes
-			
-			; draw traffic cars
-            call draw_traffic
-			
-            ; draw bonnet and dashboard
-            call draw_bonnet
-            call draw_dashboard
-			call draw_speedbox
-            call draw_fuelbar
-            call draw_timebar
-            call draw_wheel   
-			call draw_topinfo
-			call show_state
-
-         
-
+            call draw_scene
 ; main keyboard loop
 main_loop:
+            call traffic_tick
+
+            ; check if a key is available
+            mov ah, 0x01
+            int 0x16
+            jz main_loop
+
+            ; read the key
             mov ah, 0x00
             int 0x16
 
@@ -1263,7 +1537,7 @@ accel_car:
             jae main_loop
             add byte [speed], 5
             call update_speed_text
-            call draw_speedbox
+            call draw_speed_digits
             jmp main_loop
 
 brake_car:
@@ -1276,7 +1550,7 @@ brake_car:
             call show_state
 brake_draw:
             call update_speed_text
-            call draw_speedbox
+            call draw_speed_digits
             jmp main_loop
 
 move_left:                              ; ZARA
@@ -1342,6 +1616,16 @@ str_speed:  db '000', 0
 speed:      db 0
 lane:       db 2              ; current lane: 1, 2 or 3
 reversing:  db 0              ; 0 = forward (D), 1 = reverse (R)
+; traffic car positions
+car1_lane:  db 1
+car1_y:     dw 96
+
+car2_lane:  db 3
+car2_y:     dw 91
+traffic_refresh: db 0
+last_tick: dw 0
+car_drawing: db 0
+car_shift:   dw 0
 str_lane:   db 'L2', 0
 str_gear:   db 'D', 0
 str_kmh:    db 'km/h', 0
@@ -1390,3 +1674,8 @@ font_table:
             db 'm', 0b000,0b111,0b111,0b101,0b101
             db '/', 0b001,0b001,0b010,0b100,0b100
             db 0                        ; end of table
+			; prepare traffic off-screen
+car_buffer_mode: db 0
+traffic_frame: times 18240 db 0
+			; saved road background from rows 86 to 142
+road_background: times 18240 db 0
