@@ -1131,6 +1131,49 @@ update_speed_text:
             pop ax
             ret
 
+; show lane and gear in the sky at top right
+show_state:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov bx, 268                 ; clear old text with sky colour
+            mov dx, 3
+            mov si, 48
+            mov bp, 8
+            mov al, 33
+            call draw_rect
+
+            mov al, [lane]
+            add al, '0'
+            mov [str_lane+1], al
+
+            mov al, 'D'
+            cmp byte [reversing], 0
+            je gear_set
+            mov al, 'R'
+gear_set:   mov [str_gear], al
+
+            mov si, str_lane
+            mov bx, 270
+            mov dx, 5
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            mov si, str_gear
+            mov bx, 298
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
 
 
 start:
@@ -1190,51 +1233,72 @@ start:
             call draw_timebar
             call draw_wheel   
 			call draw_topinfo
+			call show_state
 
          
-; main keyboard loop
 
 ; main keyboard loop
 main_loop:
             mov ah, 0x00
             int 0x16
 
-            ; Esc exits the game
-            cmp al, 27
+            cmp al, 27                  ; Esc exits
             je exit_game
 
-            ; Space brakes the car
-            cmp al, ' '
+            cmp al, ' '                 ; Space brakes
             je brake_car
 
-            ; Up Arrow accelerates
-            cmp ah, 0x48
-            jne main_loop
+            cmp ah, 0x48                ; Up
+            je accel_car
+            cmp ah, 0x4B                ; Left     ; ZARA
+            je move_left
+            cmp ah, 0x4D                ; Right    ; ZARA
+            je move_right
+            cmp ah, 0x50                ; Down     ; ZARA
+            je move_down
+            jmp main_loop
 
-            ; maximum speed is 120
+accel_car:
             cmp byte [speed], 120
             jae main_loop
-
             add byte [speed], 5
-
             call update_speed_text
             call draw_speedbox
-
             jmp main_loop
 
-; gradually reduce speed
 brake_car:
-            ; speed cannot go below zero
             cmp byte [speed], 0
             je main_loop
-
             sub byte [speed], 5
-
+            cmp byte [speed], 0         ; stopped: back to forward gear   ; ZARA
+            jne brake_draw
+            mov byte [reversing], 0
+            call show_state
+brake_draw:
             call update_speed_text
             call draw_speedbox
-
             jmp main_loop
 
+move_left:                              ; ZARA
+            cmp byte [lane], 1          ; already in lane 1: ignore
+            je main_loop
+            dec byte [lane]
+            call show_state
+            jmp main_loop
+
+move_right:                             ; ZARA
+            cmp byte [lane], 3          ; already in lane 3: ignore
+            je main_loop
+            inc byte [lane]
+            call show_state
+            jmp main_loop
+
+move_down:                              ; ZARA
+            cmp byte [speed], 0         ; Down only works at speed 0
+            jne main_loop               ; moving: ignore, never brakes
+            mov byte [reversing], 1
+            call show_state
+            jmp main_loop
 
 exit_game:
             ; restore text mode
@@ -1276,6 +1340,10 @@ color_table:
 
 str_speed:  db '000', 0
 speed:      db 0
+lane:       db 2              ; current lane: 1, 2 or 3
+reversing:  db 0              ; 0 = forward (D), 1 = reverse (R)
+str_lane:   db 'L2', 0
+str_gear:   db 'D', 0
 str_kmh:    db 'km/h', 0
 str_fuel:   db 'FUEL', 0
 str_e:      db 'E', 0
