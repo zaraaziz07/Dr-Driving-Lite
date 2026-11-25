@@ -19,6 +19,9 @@ HIT_Y1       equ 114            ; blue car is "near" from this y
 HIT_Y2       equ 109            ; teal car, same moment (its y is 5 less)
 HIT_PENALTY  equ 50
 
+DIST_DIV     equ 30             ; speed units needed for 1 metre (bigger = slower)
+SCORE_PER_M  equ 5              ; score gained per metre
+
 
 ; draw perspective road
 draw_road:
@@ -1745,6 +1748,118 @@ fuel_done:
             pop ax
             ret
 
+; distance grows with speed, score grows with distance
+distance_tick:
+            push ax
+            push bx
+            push cx
+            push dx
+
+            mov ah, 0x00
+            int 0x1A                        ; dx = timer ticks
+
+            cmp byte [speed], 0             ; stopped: no progress
+            je dist_idle
+            cmp byte [reversing], 0         ; reversing: no progress
+            jne dist_idle
+
+            mov ax, dx
+            sub ax, [last_dist_tick]
+            cmp ax, 3                       ; run every 3 ticks
+            jb dist_done
+            mov [last_dist_tick], dx
+
+            xor ax, ax
+            mov al, [speed]
+            add [dist_acc], ax              ; faster = more progress
+
+            xor bl, bl                      ; bl = distance changed?
+dist_loop:  cmp word [dist_acc], DIST_DIV
+            jb dist_show
+            cmp word [distance], 1000       ; stop at the goal
+            jae dist_cap
+            sub word [dist_acc], DIST_DIV
+            inc word [distance]
+            add word [score], SCORE_PER_M
+            mov bl, 1
+            jmp dist_loop
+
+dist_cap:   mov word [dist_acc], 0
+dist_show:  cmp bl, 0
+            je dist_done
+            call update_dist_text
+            call draw_dist
+            call update_score_text
+            call draw_score
+            jmp dist_done
+
+dist_idle:  mov [last_dist_tick], dx        ; no time builds up while stopped
+
+dist_done:  pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; convert [distance] into the 4 digits of str_dist
+update_dist_text:
+            push ax
+            push bx
+            push dx
+            push si
+
+            mov ax, [distance]
+            mov bx, 10
+            mov si, 8                       ; last digit position
+
+dt_digit:   xor dx, dx
+            div bx
+            add dl, '0'
+            mov [str_dist+si], dl
+            dec si
+            cmp si, 4
+            ja dt_digit
+
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; erase and redraw only the distance text
+draw_dist:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov bx, 24
+            mov dx, 5
+            mov si, 76
+            mov bp, 5
+            mov al, 33
+            call draw_rect
+
+            mov si, str_dist
+            mov bx, 24
+            mov dx, 5
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
 start:
             ; set graphics mode
             mov ax, 0x0013
@@ -1773,10 +1888,12 @@ start:
             int 0x1A
             mov [last_time_tick], dx
 			mov [last_fuel_tick], dx
+			mov [last_dist_tick], dx
 ; main keyboard loop
 main_loop:
             call time_tick
             call fuel_tick
+			call distance_tick
             call traffic_tick
             ; check if a key is available
             mov ah, 0x01
@@ -1893,7 +2010,10 @@ car1_y:     dw 96
 
 car2_lane:  db 3
 car2_y:     dw 91
-score:      dw 4793
+score:      dw 0                ; was 4793
+distance:   dw 0
+dist_acc:   dw 0
+last_dist_tick: dw 0
 car1_hit:   db 0
 car2_hit:   db 0
 traffic_refresh: db 0
@@ -1916,8 +2036,8 @@ str_fuel:   db 'FUEL', 0
 str_e:      db 'E', 0
 str_f:      db 'F', 0
 str_time:   db 'Time', 0
-str_dist:   db 'DIST 420 / 1000 m', 0
-str_score:  db 'SCORE 4793', 0
+str_dist:   db 'DIST 0000 / 1000 m', 0
+str_score:  db 'SCORE 0000', 0
 
 ; variables used by draw_text / draw_glyph
 tx_x:       dw 0
