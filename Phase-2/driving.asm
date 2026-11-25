@@ -2009,7 +2009,25 @@ start:
 main_loop:
             call time_tick
             call fuel_tick
-			call distance_tick
+            call distance_tick
+
+            ; check win condition
+            cmp word [distance], 1000
+            jb check_time
+            jmp win_game
+check_time:
+            ; check if time has finished
+            cmp byte [time_remaining], 0
+            jne check_fuel
+            jmp time_over
+
+check_fuel:
+            ; check if fuel is empty
+            cmp byte [fuel_remaining], 0
+            jne game_continue
+            jmp fuel_over
+
+game_continue:
             call traffic_tick
             ; check if a key is available
             mov ah, 0x01
@@ -2077,6 +2095,161 @@ move_down:                              ; ZARA
             mov byte [reversing], 1
             call show_state
             jmp main_loop
+
+
+; show out of fuel screen
+fuel_over:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            ; black message box
+            mov bx, 94
+            mov dx, 54
+            mov si, 132
+            mov bp, 62
+            mov al, 0
+            call draw_rect
+
+            ; display OUT OF FUEL
+            mov si, str_nofuel
+            mov bx, 116
+            mov dx, 68
+            mov al, COL_TIMERED
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            ; display ESC
+            mov si, str_exit
+            mov bx, 148
+            mov dx, 96
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+
+fuel_wait:
+            mov ah, 0x00
+            int 0x16
+
+            cmp al, 27
+            jne fuel_wait
+
+            jmp exit_game
+
+; show time up screen
+time_over:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            ; black message box
+            mov bx, 94
+            mov dx, 54
+            mov si, 132
+            mov bp, 62
+            mov al, 0
+            call draw_rect
+
+            ; display TIME UP
+            mov si, str_timeup
+            mov bx, 118
+            mov dx, 66
+            mov al, COL_TIMERED
+            mov ah, 3
+            mov cl, 0
+            call draw_text
+
+            ; display ESC
+            mov si, str_exit
+            mov bx, 148
+            mov dx, 96
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+
+time_wait:
+            mov ah, 0x00
+            int 0x16
+
+            cmp al, 27
+            jne time_wait
+
+            jmp exit_game
+
+; show win screen when distance reaches 1000
+win_game:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            ; draw black message box
+            mov bx, 94
+            mov dx, 54
+            mov si, 132
+            mov bp, 62
+            mov al, 0
+            call draw_rect
+
+            ; display YOU WIN
+            mov si, str_win
+            mov bx, 118
+            mov dx, 66
+            mov al, COL_GOLD
+            mov ah, 3
+            mov cl, 0
+            call draw_text
+
+            ; display ESC
+            mov si, str_exit
+            mov bx, 148
+            mov dx, 96
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+
+            ; stop gameplay and wait for ESC
+win_wait:
+            mov ah, 0x00
+            int 0x16
+
+            cmp al, 27
+            jne win_wait
+
+            jmp exit_game
 
 exit_game:
             ; restore text mode
@@ -2161,6 +2334,11 @@ str_f:      db 'F', 0
 str_time:   db 'Time', 0
 str_dist:   db 'DIST 0000 / 1000 m', 0
 str_score:  db 'SCORE 0000', 0
+str_win:   db 'YOU WIN', 0
+str_exit:  db 'ESC', 0
+str_timeup: db 'TIME UP', 0
+str_nofuel: db 'OUT OF FUEL', 0
+
 
 ; variables used by draw_text / draw_glyph
 tx_x:       dw 0
@@ -2199,7 +2377,12 @@ font_table:
             db 'k', 0b100,0b101,0b110,0b101,0b101
             db 'm', 0b000,0b111,0b111,0b101,0b101
             db '/', 0b001,0b001,0b010,0b100,0b100
-            db 0                        ; end of table
+            db 'Y', 0b101,0b101,0b010,0b010,0b010
+            db 'W', 0b101,0b101,0b111,0b111,0b101
+            db 'N', 0b101,0b111,0b111,0b111,0b101
+		    db 'M', 0b101,0b111,0b111,0b101,0b101
+            db 'P', 0b110,0b101,0b110,0b100,0b100
+            db 0         ; end of table
 			; prepare traffic off-screen
 car_buffer_mode: db 0
 traffic_frame: times 18240 db 0
