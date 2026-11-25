@@ -1348,14 +1348,18 @@ redraw_traffic:
             mov ax, 0xA000
             mov es, ax
 
+            ; copy columns 32 to 255 only
+            ; preserve time bar and steering wheel
             mov si, traffic_frame
+            add si, 32
             mov di, 27520
-            mov dx, 57                  ; rows 86 to 142
+            add di, 32
+            mov dx, 57
 
-copy_row:   mov cx, 128                 ; 256 pixels = 128 words
+copy_row:   mov cx, 112
             rep movsw
-            add si, 64                  ; skip columns 256 to 319
-            add di, 64
+            add si, 96
+            add di, 96
             dec dx
             jnz copy_row
 
@@ -1602,6 +1606,145 @@ draw_score:
             pop ax
             ret
 
+
+; decrease time bar automatically
+time_tick:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            ; read BIOS timer
+            mov ah, 0x00
+            int 0x1A
+
+            ; check if 18 ticks have passed
+            mov ax, dx
+            sub ax, [last_time_tick]
+            cmp ax, 18
+            jb time_done
+
+            mov [last_time_tick], dx
+
+            ; stop decreasing at zero
+            cmp byte [time_remaining], 0
+            je time_done
+
+            ; calculate top row of remaining red bar
+            xor ax, ax
+            mov al, [time_remaining]
+
+            mov dx, 141
+            sub dx, ax
+
+            ; erase one red row with black
+            mov bx, 8
+            mov si, 6
+            mov bp, 1
+            mov al, 0
+            call draw_rect
+
+            dec byte [time_remaining]
+
+time_done:
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; update fuel bar display
+draw_fuel_level:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            ; clear old fuel
+            mov bx, 176
+            mov dx, 181
+            mov si, 56
+            mov bp, 7
+            mov al, 0
+            call draw_rect
+
+            ; check remaining fuel
+            mov al, [fuel_remaining]
+            xor ah, ah
+            mov si, ax
+
+            cmp si, 0
+            je fuel_draw_done
+
+            ; draw remaining fuel
+            mov bx, 176
+            mov dx, 181
+            mov bp, 7
+            mov al, COL_FUEL
+
+            ; change to red when fuel is low
+            cmp byte [fuel_remaining], 7
+            ja fuel_draw
+
+            mov al, COL_TIMERED
+
+fuel_draw:
+            call draw_rect
+
+fuel_draw_done:
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; decrease fuel only while driving
+fuel_tick:
+            push ax
+            push cx
+            push dx
+
+            ; read BIOS timer
+            mov ah, 0x00
+            int 0x1A
+
+            ; do not consume fuel when stopped
+            cmp byte [speed], 0
+            je fuel_stopped
+
+            ; check if 36 ticks have passed
+            mov ax, dx
+            sub ax, [last_fuel_tick]
+            cmp ax, 36
+            jb fuel_done
+
+            mov [last_fuel_tick], dx
+
+            ; do not go below zero
+            cmp byte [fuel_remaining], 0
+            je fuel_done
+
+            dec byte [fuel_remaining]
+            call draw_fuel_level
+            jmp fuel_done
+
+fuel_stopped:
+            ; reset timer while stopped
+            mov [last_fuel_tick], dx
+
+fuel_done:
+            pop dx
+            pop cx
+            pop ax
+            ret
+
 start:
             ; set graphics mode
             mov ax, 0x0013
@@ -1625,10 +1768,16 @@ start:
 			
 			call set_colors
             call draw_scene
+		    ; initialize time counter
+            mov ah, 0x00
+            int 0x1A
+            mov [last_time_tick], dx
+			mov [last_fuel_tick], dx
 ; main keyboard loop
 main_loop:
+            call time_tick
+            call fuel_tick
             call traffic_tick
-
             ; check if a key is available
             mov ah, 0x01
             int 0x16
@@ -1749,6 +1898,15 @@ car1_hit:   db 0
 car2_hit:   db 0
 traffic_refresh: db 0
 last_tick: dw 0
+
+; time bar variables
+time_remaining: db 67
+last_time_tick: dw 0
+
+; fuel variables
+fuel_remaining: db 28
+last_fuel_tick: dw 0
+
 car_drawing: db 0
 car_shift:   dw 0
 str_lane:   db 'L2', 0
