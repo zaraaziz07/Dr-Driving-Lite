@@ -15,6 +15,10 @@ HUB_R2      equ 121
 RING_IN2    equ 1225
 RING_OUT2   equ 1764
 
+HIT_Y1       equ 114            ; blue car is "near" from this y
+HIT_Y2       equ 109            ; teal car, same moment (its y is 5 less)
+HIT_PENALTY  equ 50
+
 
 ; draw perspective road
 draw_road:
@@ -1257,6 +1261,8 @@ move_traffic:
 
             mov word [car1_y], 96
             mov word [car2_y], 91
+			mov byte [car1_hit], 0
+            mov byte [car2_hit], 0
 
 traffic_done:
             pop ax
@@ -1310,11 +1316,11 @@ draw_scene:
             pop ax
             ret
 			
-
 ; prepare complete traffic frame before displaying
 redraw_traffic:
             push ax
             push cx
+            push dx
             push si
             push di
             push ds
@@ -1337,21 +1343,27 @@ redraw_traffic:
             call draw_traffic
             mov byte [car_buffer_mode], 0
 
-            ; copy completed frame to video memory
+            ; copy frame to video memory, columns 0 to 255 only
+            ; (keeps the steering wheel untouched)
             mov ax, 0xA000
             mov es, ax
 
             mov si, traffic_frame
             mov di, 27520
-            mov cx, 9120
+            mov dx, 57                  ; rows 86 to 142
 
-            cld
+copy_row:   mov cx, 128                 ; 256 pixels = 128 words
             rep movsw
+            add si, 64                  ; skip columns 256 to 319
+            add di, 64
+            dec dx
+            jnz copy_row
 
             pop es
             pop ds
             pop di
             pop si
+            pop dx
             pop cx
             pop ax
             ret
@@ -1472,11 +1484,121 @@ traffic_tick:
             mov [last_tick], dx
 
             call move_traffic
+			call check_collision
             call redraw_traffic
 
 tick_done:
             pop dx
             pop cx
+            pop ax
+            ret
+			
+; hit test: same lane as a car and car is near the player, once per pass
+check_collision:
+            push ax
+
+            cmp byte [car1_hit], 0          ; blue car
+            jne cc_car2
+            mov al, [car1_lane]
+            cmp al, [lane]
+            jne cc_car2
+            cmp word [car1_y], HIT_Y1
+            jb cc_car2
+            mov byte [car1_hit], 1
+            call apply_hit
+
+cc_car2:    cmp byte [car2_hit], 0          ; teal car
+            jne cc_done
+            mov al, [car2_lane]
+            cmp al, [lane]
+            jne cc_done
+            cmp word [car2_y], HIT_Y2
+            jb cc_done
+            mov byte [car2_hit], 1
+            call apply_hit
+
+cc_done:    pop ax
+            ret
+
+
+; stop the car and take the penalty (score never goes below 0)
+apply_hit:
+            push ax
+
+            mov byte [speed], 0
+            mov byte [reversing], 0
+
+            cmp word [score], HIT_PENALTY
+            jae hit_sub
+            mov word [score], 0
+            jmp hit_show
+hit_sub:    sub word [score], HIT_PENALTY
+
+hit_show:   call update_speed_text
+            call draw_speed_digits
+            call show_state
+            call update_score_text
+            call draw_score
+
+            pop ax
+            ret
+
+
+; convert [score] into the 4 digits of str_score ("SCORE 0000")
+update_score_text:
+            push ax
+            push bx
+            push dx
+            push si
+
+            mov ax, [score]
+            mov bx, 10
+            mov si, 9                       ; last digit position
+
+st_loop:    xor dx, dx
+            div bx
+            add dl, '0'
+            mov [str_score+si], dl
+            dec si
+            cmp si, 5
+            ja st_loop
+
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; erase and redraw only the score text
+draw_score:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov bx, 24
+            mov dx, 12
+            mov si, 40
+            mov bp, 5
+            mov al, 33
+            call draw_rect
+
+            mov si, str_score
+            mov bx, 24
+            mov dx, 12
+            mov al, COL_GOLD
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
             pop ax
             ret
 
@@ -1622,6 +1744,9 @@ car1_y:     dw 96
 
 car2_lane:  db 3
 car2_y:     dw 91
+score:      dw 4793
+car1_hit:   db 0
+car2_hit:   db 0
 traffic_refresh: db 0
 last_tick: dw 0
 car_drawing: db 0
