@@ -1975,6 +1975,83 @@ draw_dist:
             pop bx
             pop ax
             ret
+			
+; clear any pending key presses
+flush_keys:
+            push ax
+fk_loop:    mov ah, 0x01
+            int 0x16
+            jz fk_done
+            mov ah, 0x00
+            int 0x16
+            jmp fk_loop
+fk_done:    pop ax
+            ret
+
+
+; put every highway variable back to its starting value and redraw
+reset_game:
+            push ax
+            push dx
+
+            mov byte [speed], 0
+            mov byte [lane], 2
+            mov byte [reversing], 0
+            mov word [score], 0
+            mov word [distance], 0
+            mov word [dist_acc], 0
+            mov byte [time_remaining], 67
+            mov byte [fuel_remaining], 28
+            mov word [car1_y], 96
+            mov word [car2_y], 91
+            mov byte [car1_hit], 0
+            mov byte [car2_hit], 0
+            mov byte [car_drawing], 0
+            mov byte [car_buffer_mode], 0
+
+            call update_speed_text          ; refresh the number strings
+            call update_dist_text
+            call update_score_text
+            call draw_scene                 ; full bars, fresh road and cars
+
+            call flush_keys
+
+            mov ah, 0x00                    ; restart all timers from now
+            int 0x1A
+            mov [last_time_tick], dx
+            mov [last_fuel_tick], dx
+            mov [last_dist_tick], dx
+            mov [last_tick], dx
+
+            pop dx
+            pop ax
+            ret
+
+
+; shared end screen input: ESC exits, R starts a fresh run
+end_wait:
+            mov si, str_retry
+            mov bx, 146
+            mov dx, 108
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+end_key:    mov ah, 0x00
+            int 0x16
+
+            cmp al, 27
+            je exit_game
+            cmp al, 'r'
+            je restart_game
+            cmp al, 'R'
+            je restart_game
+            jmp end_key
+
+restart_game:
+            call reset_game
+            jmp main_loop
 
 start:
             ; set graphics mode
@@ -1997,14 +2074,9 @@ start:
             mov cl, 23
             int 0x10
 			
-			call set_colors
-            call draw_scene
-		    ; initialize time counter
-            mov ah, 0x00
-            int 0x1A
-            mov [last_time_tick], dx
-			mov [last_fuel_tick], dx
-			mov [last_dist_tick], dx
+            call set_colors
+            call reset_game
+			
 ; main keyboard loop
 main_loop:
             call time_tick
@@ -2138,15 +2210,9 @@ fuel_over:
             pop cx
             pop bx
             pop ax
+			
+            jmp end_wait
 
-fuel_wait:
-            mov ah, 0x00
-            int 0x16
-
-            cmp al, 27
-            jne fuel_wait
-
-            jmp exit_game
 
 ; show time up screen
 time_over:
@@ -2189,6 +2255,8 @@ time_over:
             pop cx
             pop bx
             pop ax
+		    jmp end_wait
+			
 
 time_wait:
             mov ah, 0x00
@@ -2240,6 +2308,8 @@ win_game:
             pop cx
             pop bx
             pop ax
+			
+            jmp end_wait
 
             ; stop gameplay and wait for ESC
 win_wait:
@@ -2336,6 +2406,7 @@ str_dist:   db 'DIST 0000 / 1000 m', 0
 str_score:  db 'SCORE 0000', 0
 str_win:   db 'YOU WIN', 0
 str_exit:  db 'ESC', 0
+str_retry:  db 'R RETRY', 0
 str_timeup: db 'TIME UP', 0
 str_nofuel: db 'OUT OF FUEL', 0
 
