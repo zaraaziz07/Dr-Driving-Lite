@@ -76,22 +76,55 @@ roadnext:
             ret
 			
 
-; draw a pixel to the screen or traffic buffer
+; draw pixels with traffic perspective
 draw_pixel:
             push ax
             push bx
             push cx
             push dx
+            push si
             push di
             push es
 
-            ; adjust moving traffic position
             cmp byte [car_drawing], 0
-            je pixel_shift_done
+            je pixel_projected
 
-            add dx, [car_shift]
+            push ax
 
-pixel_shift_done:
+            ; get car scale
+            xor bh, bh
+            mov bl, [car_scale]
+
+           
+            ; calculate horizontal position
+            push dx
+
+            mov ax, cx
+            sub ax, [car_source_x]
+            mul bx
+            shr ax, 1
+            shr ax, 1
+            shr ax, 1
+            add ax, [car_target_x]
+            mov cx, ax
+
+            pop dx
+
+            ; calculate vertical position
+
+            mov ax, dx
+            sub ax, [car_source_y]
+            mul bx
+            shr ax, 1
+            shr ax, 1
+            shr ax, 1
+            add ax, [car_target_y]
+            mov dx, ax
+
+            pop ax
+
+
+pixel_projected:
             cmp cx, 320
             jae pixel_end
 
@@ -101,16 +134,16 @@ pixel_shift_done:
             cmp byte [car_buffer_mode], 0
             je pixel_screen
 
-            ; traffic buffer stores rows 86 to 142
             cmp dx, 86
             jb pixel_end
 
             cmp dx, 143
             jae pixel_end
-
+			
+			
             sub dx, 86
+            push dx
 
-            ; calculate position in traffic buffer
             mov ax, dx
             mov di, 320
             mul di
@@ -118,17 +151,18 @@ pixel_shift_done:
             add ax, traffic_frame
             mov di, ax
 
+            pop dx
+
             push cs
             pop es
             mov [es:di], bl
 
-            jmp pixel_end
-
+            mov si, 56
+            jmp pixel_extra
 pixel_screen:
             cmp dx, 200
             jae pixel_end
 
-            ; calculate screen position
             mov ax, dx
             mov di, 320
             mul di
@@ -138,10 +172,37 @@ pixel_screen:
             mov ax, 0xA000
             mov es, ax
             mov [es:di], bl
+			mov si, 199
+
+pixel_extra:
+            ; fill gaps when traffic cars grow
+            cmp byte [car_drawing], 0
+            je pixel_end
+
+            cmp byte [car_scale], 8
+            jbe pixel_end
+
+            ; fill the next column
+            cmp cx, 319
+            jae pixel_next_row
+            mov [es:di+1], bl
+
+pixel_next_row:
+            ; fill the next row if it is available
+            cmp dx, si
+            jae pixel_end
+
+            add di, 320
+            mov [es:di], bl
+
+            cmp cx, 319
+            jae pixel_end
+            mov [es:di+1], bl
 
 pixel_end:
             pop es
             pop di
+            pop si
             pop dx
             pop cx
             pop bx
@@ -546,12 +607,40 @@ draw_traffic:
             push dx
             push si
             push bp
-            ; position of blue car
+       
+            ; blue car position in lane 1
             mov byte [car_drawing], 1
 
             mov ax, [car1_y]
             sub ax, 96
-            mov [car_shift], ax
+            mov si, ax
+
+            ; increase size as car approaches
+            mov byte [car_scale], 5
+            cmp si, 9
+            jb blue_scale_done
+
+            mov byte [car_scale], 6
+            cmp si, 18
+            jb blue_scale_done
+
+            mov byte [car_scale], 7
+
+blue_scale_done:
+            ; move left as road becomes wider
+            mov ax, 120
+            sub ax, si
+            mov [car_target_x], ax
+
+            ; place car lower on road
+            mov ax, [car1_y]
+            add ax, 14
+            mov [car_target_y], ax
+
+            mov word [car_source_x], 129
+            mov word [car_source_y], 96
+
+
             ; BLUE CAR BODY
             mov al, 52
 
@@ -634,10 +723,36 @@ draw_traffic:
             mov bx, 154
             call draw_rect
 
-            ; position of teal car
+            ; teal car position in lane 3
             mov ax, [car2_y]
             sub ax, 91
-            mov [car_shift], ax
+            mov si, ax
+
+            ; increase size as car approaches
+            mov byte [car_scale], 8
+            cmp si, 9
+            jb teal_scale_done
+
+            mov byte [car_scale], 9
+            cmp si, 18
+            jb teal_scale_done
+
+            mov byte [car_scale], 10
+
+teal_scale_done:
+            ; move right as road becomes wider
+            mov ax, 173
+            add ax, si
+            mov [car_target_x], ax
+
+            ; place car lower on road
+            mov ax, [car2_y]
+            add ax, 14
+            mov [car_target_y], ax
+
+            mov word [car_source_x], 174
+            mov word [car_source_y], 91
+
             ; TEAL CAR BODY
             mov al, 53
 
@@ -1586,15 +1701,17 @@ draw_score:
             push si
             push bp
 
-            mov bx, 24
+            ; erase only the four digits
+            mov bx, 48
             mov dx, 12
-            mov si, 40
+            mov si, 16
             mov bp, 5
             mov al, 33
             call draw_rect
 
-            mov si, str_score
-            mov bx, 24
+            ; redraw only the score digits
+            mov si, str_score+6
+            mov bx, 48
             mov dx, 12
             mov al, COL_GOLD
             mov ah, 1
@@ -1608,7 +1725,6 @@ draw_score:
             pop bx
             pop ax
             ret
-
 
 ; decrease time bar automatically
 time_tick:
@@ -2029,6 +2145,13 @@ last_fuel_tick: dw 0
 
 car_drawing: db 0
 car_shift:   dw 0
+; traffic perspective variables
+car_source_x:  dw 0
+car_source_y:  dw 0
+car_target_x:  dw 0
+car_target_y:  dw 0
+car_scale:     db 3
+car_direction: db 0
 str_lane:   db 'L2', 0
 str_gear:   db 'D', 0
 str_kmh:    db 'km/h', 0
