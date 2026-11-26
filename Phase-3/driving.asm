@@ -22,6 +22,8 @@ HIT_PENALTY  equ 50
 DIST_DIV     equ 30             ; speed units needed for 1 metre (bigger = slower)
 SCORE_PER_M  equ 5              ; score gained per metre
 
+SENSOR_RED     equ 10           ; gap in pixels: this close or less = red
+SENSOR_YELLOW  equ 24           ; this close or less = yellow
 
 ; draw perspective road
 draw_road:
@@ -2417,6 +2419,7 @@ draw_parking_scene:
             call parking_draw_gear
             call parking_save_under
             call parking_draw_player
+			call parking_sensor_init 
 
             pop dx
             pop bx
@@ -2653,6 +2656,7 @@ parking_finish_move:
             call parking_check_contact
             call parking_save_under
             call parking_draw_player
+			call parking_update_sensor
             call update_speed_text
             call draw_speed_digits
             ret
@@ -2713,6 +2717,180 @@ park_tick_y_ok:
 
 park_tick_end:
             pop dx
+            pop bx
+            pop ax
+            ret
+			
+; BX = obstacle left, DX = top, SI = width, BP = height
+; keeps the smallest gap between player and obstacle in [sensor_dist]
+parking_sensor_rect:
+            push ax
+            push cx
+            push di
+
+            xor cx, cx                  ; cx = horizontal gap
+            mov ax, bx
+            sub ax, [parking_x]
+            sub ax, 12                  ; obstacle left minus player right
+            jle psr_x2
+            mov cx, ax
+            jmp psr_y
+psr_x2:     mov ax, [parking_x]
+            sub ax, bx
+            sub ax, si                  ; player left minus obstacle right
+            jle psr_y
+            mov cx, ax
+
+psr_y:      xor di, di                  ; di = vertical gap
+            mov ax, dx
+            sub ax, [parking_y]
+            sub ax, 16                  ; obstacle top minus player bottom
+            jle psr_y2
+            mov di, ax
+            jmp psr_max
+psr_y2:     mov ax, [parking_y]
+            sub ax, dx
+            sub ax, bp                  ; player top minus obstacle bottom
+            jle psr_max
+            mov di, ax
+
+psr_max:    cmp cx, di                  ; distance = larger of the two gaps
+            jae psr_cmp
+            mov cx, di
+psr_cmp:    cmp cx, [sensor_dist]
+            jae psr_done
+            mov [sensor_dist], cx
+psr_done:   pop di
+            pop cx
+            pop ax
+            ret
+
+
+; find the nearest obstacle and update the bar if the level changed
+parking_update_sensor:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov word [sensor_dist], 9999
+
+            mov bx, 68                  ; blue parked car
+            mov dx, 75
+            mov si, 38
+            mov bp, 55
+            call parking_sensor_rect
+
+            mov bx, 214                 ; teal parked car
+            call parking_sensor_rect
+
+            mov bx, 111                 ; left cone
+            mov dx, 121
+            mov si, 16
+            mov bp, 13
+            call parking_sensor_rect
+
+            mov bx, 193                 ; right cone
+            call parking_sensor_rect
+
+            mov al, 0                   ; green: far
+            cmp word [sensor_dist], SENSOR_YELLOW
+            ja sensor_level_set
+            mov al, 1                   ; yellow: nearer
+            cmp word [sensor_dist], SENSOR_RED
+            ja sensor_level_set
+            mov al, 2                   ; red: closest
+
+sensor_level_set:
+            cmp al, [sensor_level_shown]
+            je sensor_update_done       ; same colour: no redraw
+            mov [sensor_level_shown], al
+            call parking_draw_sensor
+
+sensor_update_done:
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; fill the bar for the current level: 1/3 green, 2/3 yellow, full red
+parking_draw_sensor:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov bx, 176                 ; clear the inside
+            mov dx, 181
+            mov si, 56
+            mov bp, 7
+            mov al, 0
+            call draw_rect
+
+            mov bx, 176
+            mov dx, 181
+            mov bp, 7
+
+            cmp byte [sensor_level_shown], 0
+            jne sensor_not_green
+            mov si, 18
+            mov al, COL_FUEL
+            jmp sensor_fill
+sensor_not_green:
+            cmp byte [sensor_level_shown], 1
+            jne sensor_red
+            mov si, 37
+            mov al, 14                  ; yellow
+            jmp sensor_fill
+sensor_red: mov si, 56
+            mov al, 12                  ; red
+sensor_fill:
+            call draw_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; draw the sensor frame and label once, then set the first level
+parking_sensor_init:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov bx, 174                 ; light grey border
+            mov dx, 179
+            mov si, 60
+            mov bp, 11
+            mov al, 7
+            call draw_rect
+
+            mov si, str_sensor          ; SENSOR label above the bar
+            mov bx, 174
+            mov dx, 172
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            mov byte [sensor_level_shown], 255
+            call parking_update_sensor
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
             pop bx
             pop ax
             ret
@@ -3191,6 +3369,9 @@ parking_y: dw 140
 parking_hit: db 0           ; stays 1 after touching an obstacle
 last_parking_tick: dw 0
 parking_under: times 192 db 0  ; 12 x 16 background under player car
+sensor_dist:        dw 0
+sensor_level_shown: db 255      ; 0 green, 1 yellow, 2 red, 255 = not drawn yet
+str_sensor:         db 'SENSOR', 0
 game_mode:     db 0                 ; 1 = highway, 2 = parking
 str_title:     db 'DR DRIVING LITE', 0
 str_menu1:     db '1 HIGHWAY', 0
