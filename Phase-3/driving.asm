@@ -2895,6 +2895,72 @@ parking_sensor_init:
             pop ax
             ret
 
+; HAREEM DAY 10 - success only when completely inside the P bay
+; player car is 12 pixels wide and 16 pixels tall
+; white bay borders: x = 128..130 and 190..192, y = 66..68 and 132..134
+; returns AL = 1 for success, or AL = 0 otherwise
+parking_check_success:
+            mov al, 0
+            cmp byte [speed], 0         ; must be fully stopped
+            jne park_not_ready
+            cmp byte [parking_hit], 0   ; no object touched during this run
+            jne park_not_ready
+
+            cmp word [parking_x], 131  ; entire left edge is inside
+            jb park_not_ready
+            cmp word [parking_x], 178  ; x + 11 <= 189
+            ja park_not_ready
+            cmp word [parking_y], 69   ; entire top edge is inside
+            jb park_not_ready
+            cmp word [parking_y], 116  ; y + 15 <= 131
+            ja park_not_ready
+
+            mov al, 1
+park_not_ready:
+            ret
+
+
+; display a short message and stop Parking gameplay after success
+; Zara will connect end-of-level return-to-menu during her Day 10 work
+parking_success:
+            mov bx, 92                 ; grey frame
+            mov dx, 60
+            mov si, 136
+            mov bp, 59
+            mov al, 7
+            call draw_rect
+
+            mov bx, 94                 ; black centre
+            mov dx, 62
+            mov si, 132
+            mov bp, 55
+            mov al, 0
+            call draw_rect
+
+            mov si, str_parking_success
+            mov bx, 100
+            mov dx, 77
+            mov al, COL_GOLD
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            mov si, str_menu_esc       ; ESC EXIT (temporary until Zara's merge)
+            mov bx, 144
+            mov dx, 103
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+park_success_key:
+            mov ah, 0x00
+            int 0x16
+            cmp al, 27
+            jne park_success_key
+            jmp exit_game
+
+
 ; menu: wait for 1, 2 or Esc (digits work only here)
 menu_start:
             call draw_menu
@@ -2936,6 +3002,11 @@ start_parking:
 ; HAREEM DAY 9 - parking-only controls (Highway loop is unchanged)
 parking_loop:
             call parking_tick
+            call parking_check_success
+            cmp al, 1
+            jne parking_input
+            jmp parking_success
+parking_input:
             mov ah, 0x01
             int 0x16
             jz parking_loop
@@ -3362,6 +3433,7 @@ str_dist:   db 'DIST 0000 / 1000 m', 0
 str_score:  db 'SCORE 0000', 0
 str_win:   db 'YOU WIN', 0
 str_parking_p: db 'P', 0
+str_parking_success: db 'PARKING SUCCESS', 0
 
 ; HAREEM DAY 9 parking movement and collision state
 parking_x: dw 154
