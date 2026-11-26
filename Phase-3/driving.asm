@@ -2412,11 +2412,310 @@ draw_parking_scene:
             mov dx, 121
             call draw_cone
 
+            ; HAREEM DAY 9 - show parking controls and moving player
+            call draw_speedbox
+            call parking_draw_gear
+            call parking_save_under
+            call parking_draw_player
+
             pop dx
             pop bx
             pop ax
             ret
 
+
+; HAREEM DAY 9 - visible player car for the parking lot
+; parking_x, parking_y are the top-left corner of a 12 x 16 car
+parking_draw_player:
+            push ax
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov bx, [parking_x]
+            mov dx, [parking_y]
+            mov si, 12
+            mov bp, 16
+            mov al, COL_GOLD
+            cmp byte [parking_hit], 0
+            je parking_body
+            mov al, 12                ; red after hitting an obstacle
+parking_body:
+            call draw_rect
+
+            mov bx, [parking_x]      ; dark rear window
+            add bx, 2
+            mov dx, [parking_y]
+            add dx, 3
+            mov si, 8
+            mov bp, 5
+            mov al, 58
+            call draw_rect
+
+            mov bx, [parking_x]      ; rear lights
+            add bx, 1
+            mov dx, [parking_y]
+            add dx, 12
+            mov si, 2
+            mov bp, 2
+            mov al, 12
+            call draw_rect
+            mov bx, [parking_x]
+            add bx, 9
+            call draw_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+; save what is behind the player car to remove it cleanly
+parking_save_under:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+            push ds
+            push es
+
+            mov ax, [parking_y]
+            mov bx, 320
+            mul bx
+            add ax, [parking_x]
+            mov si, ax
+            mov di, parking_under
+            mov ax, 0xA000
+            mov ds, ax
+            push cs
+            pop es
+            mov bp, 16
+            cld
+park_save_row:
+            mov cx, 12
+            rep movsb
+            add si, 308
+            dec bp
+            jnz park_save_row
+
+            pop es
+            pop ds
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; restore the exact background without redrawing Zara's parking scene
+parking_restore_under:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+            push ds
+            push es
+
+            mov ax, [parking_y]
+            mov bx, 320
+            mul bx
+            add ax, [parking_x]
+            mov di, ax
+            mov si, parking_under
+            push cs
+            pop ds
+            mov ax, 0xA000
+            mov es, ax
+            mov bp, 16
+            cld
+park_restore_row:
+            mov cx, 12
+            rep movsb
+            add di, 308
+            dec bp
+            jnz park_restore_row
+
+            pop es
+            pop ds
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; show D or R on the parking dashboard
+parking_draw_gear:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov bx, 260
+            mov dx, 180
+            mov si, 20
+            mov bp, 14
+            mov al, COL_DASH
+            call draw_rect
+
+            mov si, str_gear
+            mov bx, 264
+            mov dx, 182
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+; BX = obstacle left, DX = top, SI = width, BP = height
+; if player's 12 x 16 rectangle overlaps it, remember the collision
+parking_test_rect:
+            push ax
+
+            mov ax, [parking_x]
+            add ax, 12
+            cmp ax, bx
+            jbe park_rect_done
+            mov ax, bx
+            add ax, si
+            cmp word [parking_x], ax
+            jae park_rect_done
+
+            mov ax, [parking_y]
+            add ax, 16
+            cmp ax, dx
+            jbe park_rect_done
+            mov ax, dx
+            add ax, bp
+            cmp word [parking_y], ax
+            jae park_rect_done
+
+            mov byte [parking_hit], 1
+            mov byte [speed], 0
+park_rect_done:
+            pop ax
+            ret
+
+; check both parked cars and Zara's two cone locations
+parking_check_contact:
+            push bx
+            push dx
+            push si
+            push bp
+
+            mov bx, 68               ; blue parked car
+            mov dx, 75
+            mov si, 38
+            mov bp, 55
+            call parking_test_rect
+
+            mov bx, 214              ; teal parked car
+            call parking_test_rect
+
+            mov bx, 111              ; left cone, including black base
+            mov dx, 121
+            mov si, 16
+            mov bp, 13
+            call parking_test_rect
+
+            mov bx, 193              ; right cone
+            call parking_test_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop bx
+            ret
+
+; after a move, check contact, save background, and draw new car
+parking_finish_move:
+            call parking_check_contact
+            call parking_save_under
+            call parking_draw_player
+            call update_speed_text
+            call draw_speed_digits
+            ret
+
+; move forward or backward every 3 BIOS ticks while speed is nonzero
+parking_tick:
+            push ax
+            push bx
+            push dx
+
+            cmp byte [speed], 0
+            jne park_tick_running
+            jmp park_tick_end
+
+park_tick_running:
+            mov ah, 0x00
+            int 0x1A
+            mov ax, dx
+            sub ax, [last_parking_tick]
+            cmp ax, 3
+            jae park_tick_ready
+            jmp park_tick_end
+park_tick_ready:
+            mov [last_parking_tick], dx
+
+            mov bx, 1               ; speed 5..10: 1 pixel per update
+            cmp byte [speed], 15
+            jb park_tick_step
+            mov bx, 2               ; speed 15..20: 2 pixels
+            cmp byte [speed], 25
+            jb park_tick_step
+            mov bx, 3               ; speed 25..30: 3 pixels
+
+park_tick_step:
+            call parking_restore_under
+            mov ax, [parking_y]
+            cmp byte [reversing], 0
+            jne park_tick_reverse
+
+            sub ax, bx              ; forward goes toward the P bay
+            cmp ax, 35
+            jae park_tick_y_ok
+            mov ax, 35
+            jmp park_tick_stop
+
+park_tick_reverse:
+            add ax, bx              ; reverse moves away from P bay
+            cmp ax, 150
+            jbe park_tick_y_ok
+            mov ax, 150
+
+park_tick_stop:
+            mov byte [speed], 0
+
+park_tick_y_ok:
+            mov [parking_y], ax
+            call parking_finish_move
+
+park_tick_end:
+            pop dx
+            pop bx
+            pop ax
+            ret
 
 ; menu: wait for 1, 2 or Esc (digits work only here)
 menu_start:
@@ -2441,17 +2740,93 @@ start_highway:
 
 start_parking:
             mov byte [game_mode], 2
+            mov byte [speed], 0
+            mov byte [reversing], 0
+            mov byte [parking_hit], 0
+            mov word [parking_x], 154
+            mov word [parking_y], 140
+            mov byte [str_gear], 'D'
+            call update_speed_text
             call draw_parking_scene
             call flush_keys
+            mov ah, 0x00
+            int 0x1A
+            mov [last_parking_tick], dx
             jmp parking_loop
 
 
-; placeholder for Day 9 (movement and sensor go here)
+; HAREEM DAY 9 - parking-only controls (Highway loop is unchanged)
 parking_loop:
+            call parking_tick
+            mov ah, 0x01
+            int 0x16
+            jz parking_loop
+
             mov ah, 0x00
             int 0x16
             cmp al, 27
             je exit_game
+            cmp al, ' '
+            je parking_brake
+            cmp ah, 0x48
+            je parking_accel
+            cmp ah, 0x50
+            je parking_reverse
+            cmp ah, 0x4B
+            je parking_left
+            cmp ah, 0x4D
+            je parking_right
+            jmp parking_loop
+
+parking_accel:
+            cmp byte [speed], 30
+            jae park_accel_end
+            add byte [speed], 5
+            call update_speed_text
+            call draw_speed_digits
+park_accel_end:
+            jmp parking_loop
+
+parking_brake:
+            cmp byte [speed], 0
+            je park_brake_end
+            sub byte [speed], 5
+            cmp byte [speed], 0
+            jne parking_brake_draw
+            mov byte [reversing], 0    ; same rule as Highway
+            mov byte [str_gear], 'D'
+            call parking_draw_gear
+parking_brake_draw:
+            call update_speed_text
+            call draw_speed_digits
+park_brake_end:
+            jmp parking_loop
+
+parking_reverse:
+            cmp byte [speed], 0      ; Down works only when stopped
+            jne park_reverse_end
+            mov byte [reversing], 1
+            mov byte [str_gear], 'R'
+            call parking_draw_gear
+park_reverse_end:
+            jmp parking_loop
+
+parking_left:
+            cmp word [parking_x], 24
+            jbe park_left_end
+            call parking_restore_under
+            sub word [parking_x], 4
+            call parking_finish_move
+park_left_end:
+            jmp parking_loop
+
+parking_right:
+            cmp word [parking_x], 284
+            jae park_right_end
+            call parking_restore_under
+            add word [parking_x], 4
+            call parking_finish_move
+park_right_end:
             jmp parking_loop
 
 start:
@@ -2809,6 +3184,13 @@ str_dist:   db 'DIST 0000 / 1000 m', 0
 str_score:  db 'SCORE 0000', 0
 str_win:   db 'YOU WIN', 0
 str_parking_p: db 'P', 0
+
+; HAREEM DAY 9 parking movement and collision state
+parking_x: dw 154
+parking_y: dw 140
+parking_hit: db 0           ; stays 1 after touching an obstacle
+last_parking_tick: dw 0
+parking_under: times 192 db 0  ; 12 x 16 background under player car
 game_mode:     db 0                 ; 1 = highway, 2 = parking
 str_title:     db 'DR DRIVING LITE', 0
 str_menu1:     db '1 HIGHWAY', 0
