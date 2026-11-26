@@ -357,7 +357,7 @@ set_colors:
             push di
 
             mov si, color_table
-            mov di, 27             ; number of rows in color_table
+            mov di, 29             ; number of rows in color_table
 
 setcol_next:
             mov ax, 0x1010
@@ -487,79 +487,108 @@ draw_parked_cars:
             push si
             push bp
 
-            ; BLUE PARKED CAR - LEFT SIDE
-
-            ; main body
+            ; large white parked car at the left (x 68..109)
             mov bx, 68
-            mov dx, 78
-            mov si, 38
-            mov bp, 52
-            mov al, 52
+            mov dx, 88
+            mov si, 42
+            mov bp, 27
+            mov al, 15
             call draw_rect
 
-            ; rounded top
-            mov bx, 72
-            mov dx, 75
-            mov si, 30
+            mov bx, 73                   ; white roof
+            mov dx, 85
+            mov si, 32
             mov bp, 3
             call draw_rect
 
-            ; dark rear window
-            mov bx, 73
-            mov dx, 85
+            mov bx, 75                   ; rear window
+            mov dx, 92
             mov si, 28
-            mov bp, 14
+            mov bp, 12
             mov al, 58
             call draw_rect
 
-            ; left red light
-            mov bx, 70
-            mov dx, 123
-            mov si, 6
-            mov bp, 4
+            mov bx, 68                   ; grey bumper
+            mov dx, 110
+            mov si, 42
+            mov bp, 5
+            mov al, 7
+            call draw_rect
+
+            mov bx, 70                   ; left brake light
+            mov dx, 109
+            mov si, 7
+            mov bp, 5
+            mov al, 12
+            call draw_rect
+            mov bx, 101                  ; right brake light
+            call draw_rect
+
+            ; small red car farther ahead, left of the bay
+            mov bx, 116
+            mov dx, 91
+            mov si, 22
+            mov bp, 15
             mov al, 12
             call draw_rect
 
-            ; right red light
-            mov bx, 98
+            mov bx, 119                  ; small roof
+            mov dx, 89
+            mov si, 16
+            mov bp, 2
             call draw_rect
 
+            mov bx, 119                  ; small back window
+            mov dx, 94
+            mov si, 16
+            mov bp, 6
+            mov al, 58
+            call draw_rect
 
-            ; TEAL PARKED CAR - RIGHT SIDE
+            mov bx, 118                  ; small tail lights
+            mov dx, 102
+            mov si, 4
+            mov bp, 2
+            mov al, COL_ORANGE
+            call draw_rect
+            mov bx, 132
+            call draw_rect
 
-            ; main body
+            ; large red parked car on the right (x 214..259)
             mov bx, 214
-            mov dx, 78
-            mov si, 38
-            mov bp, 52
-            mov al, 53
-            call draw_rect
-
-            ; rounded top
-            mov bx, 218
-            mov dx, 75
-            mov si, 30
-            mov bp, 3
-            call draw_rect
-
-            ; dark rear window
-            mov bx, 219
-            mov dx, 85
-            mov si, 28
-            mov bp, 14
-            mov al, 58
-            call draw_rect
-
-            ; left red light
-            mov bx, 216
-            mov dx, 123
-            mov si, 6
-            mov bp, 4
+            mov dx, 84
+            mov si, 46
+            mov bp, 43
             mov al, 12
             call draw_rect
 
-            ; right red light
-            mov bx, 244
+            mov bx, 219                  ; red roof
+            mov dx, 81
+            mov si, 36
+            mov bp, 3
+            call draw_rect
+
+            mov bx, 220                  ; large dark rear window
+            mov dx, 89
+            mov si, 34
+            mov bp, 17
+            mov al, 58
+            call draw_rect
+
+            mov bx, 214                  ; darker lower bumper
+            mov dx, 122
+            mov si, 46
+            mov bp, 5
+            mov al, 4
+            call draw_rect
+
+            mov bx, 217                  ; bright taillights
+            mov dx, 114
+            mov si, 7
+            mov bp, 6
+            mov al, COL_ORANGE
+            call draw_rect
+            mov bx, 250
             call draw_rect
 
             pop bp
@@ -569,57 +598,67 @@ draw_parked_cars:
             pop ax
             ret
 
-; draw white parking bay with P
 draw_parking_bay:
             push ax
             push bx
             push cx
             push dx
             push si
+            push di
             push bp
 
-            ; left white boundary
-            mov bx, 128
-            mov dx, 66
-            mov si, 3
-            mov bp, 69
+            ; trapezoid parking bay: narrow at the far end, wide near us
+            mov bx, 145                 ; left boundary at top
+            mov di, 175                 ; right boundary at top
+            mov dx, 103                 ; top of the parking bay
+            xor cx, cx                  ; row counter
+
+bay_row:
+            mov si, di                  ; fill between the side lines
+            sub si, bx
+            inc si
+            mov bp, 1
+            mov al, 63                  ; dark green parking bay
+            call draw_rect
+
+            push cx
+            mov al, 15                  ; white side lines
+            mov cx, bx
+            call draw_pixel
+            mov cx, di
+            call draw_pixel
+            pop cx
+
+            inc cx
+            test cl, 1                  ; widen every second row
+            jnz bay_next
+            dec bx
+            inc di
+
+bay_next:
+            inc dx
+            cmp dx, 135
+            jb bay_row
+
+            ; distant white edge of the bay
+            mov bx, 145
+            mov dx, 102
+            mov si, 31
+            mov bp, 2
             mov al, 15
             call draw_rect
 
-            ; right white boundary
-            mov bx, 190
-            mov dx, 66
-            mov si, 3
-            mov bp, 69
-            mov al, 15
-            call draw_rect
-
-            ; top white boundary
-            mov bx, 128
-            mov dx, 66
-            mov si, 65
-            mov bp, 3
-            mov al, 15
-            call draw_rect
-
-            ; bottom white boundary
-            mov bx, 128
-            mov dx, 132
-            mov si, 65
-            mov bp, 3
-            mov al, 15
-            call draw_rect
-
-            ; display letter P
+            ; visible P in the middle
             mov si, str_parking_p
-            mov bx, 151
-            mov dx, 91
+            mov bx, 156
+            mov dx, 111
             mov al, 15
-            mov ah, 4
+            mov ah, 2
             mov cl, 0
             call draw_text
 
             pop bp
+            pop di
             pop si
             pop dx
             pop cx
@@ -627,40 +666,56 @@ draw_parking_bay:
             pop ax
             ret
 
-; draw the grey parking lot
 draw_parking_lot:
             push ax
+            push bx
             push cx
+            push dx
+            push si
             push di
+            push bp
             push es
 
-            ; fill the screen with grey
+            ; top: sky, green horizon, then a grey asphalt lot
             mov ax, 0xA000
             mov es, ax
             xor di, di
-            mov al, 8
-            mov cx, 64000
             cld
+
+            mov al, 33                  ; blue sky, y = 0..66
+            mov cx, 21440
             rep stosb
 
-            ; draw parking bay
+            mov al, 34                  ; green grass, y = 67..89
+            mov cx, 7360
+            rep stosb
+
+            mov al, 62                  ; grey lot, y = 90..199
+            mov cx, 35200
+            rep stosb
+
+            mov bx, 0                   ; darker green horizon band
+            mov dx, 85
+            mov si, 320
+            mov bp, 5
+            mov al, 63
+            call draw_rect
+
             call draw_parking_bay
-			call draw_parked_cars
-
-            ; reuse the existing car bonnet
+            call draw_parked_cars
             call draw_bonnet
-
-            ; reuse the existing dashboard
             call draw_dashboard
 
             pop es
+            pop bp
             pop di
+            pop si
+            pop dx
             pop cx
+            pop bx
             pop ax
             ret
 
-
-; draw straight white perspective lane markings
 draw_lanes:
             push ax
             push cx
@@ -2394,6 +2449,29 @@ draw_banner:
             ret
 
 
+; parking score at top left of the blue sky
+parking_draw_score:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+
+            mov si, str_score
+            mov bx, 24
+            mov dx, 7
+            mov al, COL_GOLD
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
 ; full parking screen: lot, bay, parked cars, banner, two cones
 draw_parking_scene:
             push ax
@@ -2405,30 +2483,32 @@ draw_parking_scene:
 
             call draw_parking_lot
             call draw_banner
+            call parking_draw_score
 
-            mov bx, 119                 ; left cone
+            mov bx, 119                 ; left cone beside bay
+            mov dx, 121
+            call draw_cone
+            mov bx, 201                 ; right cone beside bay
             mov dx, 121
             call draw_cone
 
-            mov bx, 201                 ; right cone
-            mov dx, 121
-            call draw_cone
-
-            ; HAREEM DAY 9 - show parking controls and moving player
+            ; same recognizable instruments as Highway/Figure 2
+            call draw_timebar
             call draw_speedbox
+            call draw_fuelbar
+            call draw_wheel
             call parking_draw_gear
+            call parking_sensor_init
+
+            ; moving car remains visible for the playable parking level
             call parking_save_under
             call parking_draw_player
-			call parking_sensor_init 
 
             pop dx
             pop bx
             pop ax
             ret
 
-
-; HAREEM DAY 9 - visible player car for the parking lot
-; parking_x, parking_y are the top-left corner of a 12 x 16 car
 parking_draw_player:
             push ax
             push bx
@@ -2568,15 +2648,15 @@ parking_draw_gear:
             push si
             push bp
 
-            mov bx, 260
+            mov bx, 239
             mov dx, 180
-            mov si, 20
+            mov si, 18
             mov bp, 14
             mov al, COL_DASH
             call draw_rect
 
             mov si, str_gear
-            mov bx, 264
+            mov bx, 244
             mov dx, 182
             mov al, 15
             mov ah, 2
@@ -2627,13 +2707,22 @@ parking_check_contact:
             push si
             push bp
 
-            mov bx, 68               ; blue parked car
-            mov dx, 75
-            mov si, 38
-            mov bp, 55
+            mov bx, 68               ; white parked car
+            mov dx, 85
+            mov si, 42
+            mov bp, 30
             call parking_test_rect
 
-            mov bx, 214              ; teal parked car
+            mov bx, 214              ; large red parked car
+            mov dx, 81
+            mov si, 46
+            mov bp, 46
+            call parking_test_rect
+
+            mov bx, 116              ; small red parked car
+            mov dx, 89
+            mov si, 22
+            mov bp, 17
             call parking_test_rect
 
             mov bx, 111              ; left cone, including black base
@@ -2776,13 +2865,22 @@ parking_update_sensor:
 
             mov word [sensor_dist], 9999
 
-            mov bx, 68                  ; blue parked car
-            mov dx, 75
-            mov si, 38
-            mov bp, 55
+            mov bx, 68                  ; white parked car
+            mov dx, 85
+            mov si, 42
+            mov bp, 30
             call parking_sensor_rect
 
-            mov bx, 214                 ; teal parked car
+            mov bx, 214                 ; large red parked car
+            mov dx, 81
+            mov si, 46
+            mov bp, 46
+            call parking_sensor_rect
+
+            mov bx, 116                 ; small red parked car
+            mov dx, 89
+            mov si, 22
+            mov bp, 17
             call parking_sensor_rect
 
             mov bx, 111                 ; left cone
@@ -2825,29 +2923,29 @@ parking_draw_sensor:
             push si
             push bp
 
-            mov bx, 176                 ; clear the inside
+            mov bx, 62                  ; clear bar on left dashboard
             mov dx, 181
-            mov si, 56
+            mov si, 30
             mov bp, 7
             mov al, 0
             call draw_rect
 
-            mov bx, 176
+            mov bx, 62
             mov dx, 181
             mov bp, 7
 
             cmp byte [sensor_level_shown], 0
             jne sensor_not_green
-            mov si, 18
+            mov si, 10
             mov al, COL_FUEL
             jmp sensor_fill
 sensor_not_green:
             cmp byte [sensor_level_shown], 1
             jne sensor_red
-            mov si, 37
+            mov si, 20
             mov al, 14                  ; yellow
             jmp sensor_fill
-sensor_red: mov si, 56
+sensor_red: mov si, 30
             mov al, 12                  ; red
 sensor_fill:
             call draw_rect
@@ -2860,7 +2958,7 @@ sensor_fill:
             ret
 
 
-; draw the sensor frame and label once, then set the first level
+; draw sensor frame and label in its own dashboard space
 parking_sensor_init:
             push ax
             push bx
@@ -2869,15 +2967,15 @@ parking_sensor_init:
             push si
             push bp
 
-            mov bx, 174                 ; light grey border
+            mov bx, 60                  ; light grey border
             mov dx, 179
-            mov si, 60
+            mov si, 34
             mov bp, 11
             mov al, 7
             call draw_rect
 
             mov si, str_sensor          ; SENSOR label above the bar
-            mov bx, 174
+            mov bx, 61
             mov dx, 172
             mov al, 15
             mov ah, 1
@@ -2897,7 +2995,7 @@ parking_sensor_init:
 
 ; HAREEM DAY 10 - success only when completely inside the P bay
 ; player car is 12 pixels wide and 16 pixels tall
-; white bay borders: x = 128..130 and 190..192, y = 66..68 and 132..134
+; tapered visible bay: x 145..175 at top (y103), x129..191 at bottom (y134)
 ; returns AL = 1 for success, or AL = 0 otherwise
 parking_check_success:
             mov al, 0
@@ -2906,13 +3004,13 @@ parking_check_success:
             cmp byte [parking_hit], 0   ; no object touched during this run
             jne park_not_ready
 
-            cmp word [parking_x], 131  ; entire left edge is inside
+            cmp word [parking_x], 145  ; safely inside the tapered bay
             jb park_not_ready
-            cmp word [parking_x], 178  ; x + 11 <= 189
+            cmp word [parking_x], 163  ; car width = 12 pixels
             ja park_not_ready
-            cmp word [parking_y], 69   ; entire top edge is inside
+            cmp word [parking_y], 106  ; above this is not fully inside
             jb park_not_ready
-            cmp word [parking_y], 116  ; y + 15 <= 131
+            cmp word [parking_y], 116  ; car height = 16 pixels
             ja park_not_ready
 
             mov al, 1
@@ -2990,7 +3088,9 @@ start_parking:
             mov word [parking_x], 154
             mov word [parking_y], 140
             mov byte [str_gear], 'D'
+            mov word [score], 0
             call update_speed_text
+            call update_score_text
             call draw_parking_scene
             call flush_keys
             mov ah, 0x00
@@ -3385,6 +3485,8 @@ color_table:
             db 59, 14, 23, 36    ; blended blue edges
             db 60, 13, 29, 28    ; blended teal edges
 			db 61, 62, 50, 10
+            db 62, 30, 30, 32    ; parking lot soft grey
+            db 63, 13, 31, 23    ; dark green parking bay and horizon
 
 str_speed:  db '000', 0
 speed:      db 0
