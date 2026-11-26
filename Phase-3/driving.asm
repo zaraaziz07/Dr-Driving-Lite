@@ -2245,6 +2245,7 @@ reset_game:
             mov byte [car2_hit], 0
             mov byte [car_drawing], 0
             mov byte [car_buffer_mode], 0
+			mov byte [str_gear], 'D'
 
             call update_speed_text          ; refresh the number strings
             call update_dist_text
@@ -2263,30 +2264,96 @@ reset_game:
             pop dx
             pop ax
             ret
+	; reset all important variables for a fresh Parking run
+
+reset_parking:
+            push ax
+            push dx
+
+            mov byte [speed], 0
+            mov byte [lane], 2
+            mov byte [reversing], 0
+
+            mov word [score], 0
+            mov word [distance], 0
+            mov word [dist_acc], 0
+
+            mov byte [time_remaining], 67
+            mov byte [fuel_remaining], 28
+
+            mov word [car1_y], 96
+            mov word [car2_y], 91
+            mov byte [car1_hit], 0
+            mov byte [car2_hit], 0
+
+            mov byte [parking_hit], 0
+            mov word [parking_x], 154
+            mov word [parking_y], 140
+
+            mov word [sensor_dist], 0
+            mov byte [sensor_level_shown], 255
+
+            mov byte [car_drawing], 0
+            mov byte [car_buffer_mode], 0
+            mov byte [str_gear], 'D'
+
+            call update_speed_text
+            call update_dist_text
+            call update_score_text
+
+            call flush_keys
+
+            mov ah, 0x00
+            int 0x1A
+            mov [last_parking_tick], dx
+            mov [last_time_tick], dx
+            mov [last_fuel_tick], dx
+            mov [last_dist_tick], dx
+            mov [last_tick], dx
+
+            pop dx
+            pop ax
+            ret		
 
 
-; shared end screen input: ESC exits, R starts a fresh run
+; shared end screen input
+; M = menu, R = retry, ESC = exit
+
 end_wait:
-            mov si, str_retry
-            mov bx, 146
+            mov si, str_end_options
+            mov bx, 111
             mov dx, 108
             mov al, 15
             mov ah, 1
             mov cl, 0
             call draw_text
 
-end_key:    mov ah, 0x00
+end_key:
+            mov ah, 0x00
             int 0x16
 
             cmp al, 27
             je exit_game
+
+            cmp al, 'm'
+            je menu_return
+            cmp al, 'M'
+            je menu_return
+
             cmp al, 'r'
             je restart_game
             cmp al, 'R'
             je restart_game
+
             jmp end_key
 
+menu_return:
+            jmp menu_start
+
 restart_game:
+            cmp byte [game_mode], 2
+            je start_parking
+
             call reset_game
             jmp main_loop
 
@@ -3043,21 +3110,42 @@ parking_success:
             mov cl, 0
             call draw_text
 
-            mov si, str_menu_esc       ; ESC EXIT (temporary until Zara's merge)
+            mov si, str_menu_esc
             mov bx, 144
-            mov dx, 103
+            mov dx, 92
             mov al, 15
             mov ah, 1
             mov cl, 0
             call draw_text
 
+            mov si, str_end_options
+            mov bx, 111
+            mov dx, 104
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
+
+            call flush_keys
+
 park_success_key:
             mov ah, 0x00
             int 0x16
-            cmp al, 27
-            jne park_success_key
-            jmp exit_game
 
+            cmp al, 27
+            je exit_game
+
+            cmp al, 'm'
+            je menu_start
+            cmp al, 'M'
+            je menu_start
+
+            cmp al, 'r'
+            je start_parking
+            cmp al, 'R'
+            je start_parking
+
+            jmp park_success_key
 
 ; menu: wait for 1, 2 or Esc (digits work only here)
 menu_start:
@@ -3082,22 +3170,17 @@ start_highway:
 
 start_parking:
             mov byte [game_mode], 2
-            mov byte [speed], 0
-            mov byte [reversing], 0
-            mov byte [parking_hit], 0
-            mov word [parking_x], 154
-            mov word [parking_y], 140
-            mov byte [str_gear], 'D'
-            mov word [score], 0
-            call update_speed_text
-            call update_score_text
+
+            call reset_parking
+
             call draw_parking_scene
             call flush_keys
+
             mov ah, 0x00
             int 0x1A
             mov [last_parking_tick], dx
-            jmp parking_loop
 
+            jmp parking_loop
 
 ; HAREEM DAY 9 - parking-only controls (Highway loop is unchanged)
 parking_loop:
@@ -3554,6 +3637,7 @@ str_menu_esc:  db 'ESC EXIT', 0
 str_banner:    db 'PARKING - LEVEL 2', 0
 str_exit:  db 'ESC', 0
 str_retry:  db 'R RETRY', 0
+str_end_options: db 'M MENU R RETRY', 0
 str_timeup: db 'TIME UP', 0
 str_nofuel: db 'OUT OF FUEL', 0
 
