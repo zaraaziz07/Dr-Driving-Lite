@@ -2233,6 +2233,227 @@ restart_game:
             call reset_game
             jmp main_loop
 
+; start menu screen
+draw_menu:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+            push es
+
+            mov byte [car_drawing], 0
+            mov byte [car_buffer_mode], 0
+
+            mov ax, 0xA000              ; black background
+            mov es, ax
+            xor di, di
+            xor al, al
+            mov cx, 64000
+            cld
+            rep stosb
+
+            mov si, str_title           ; gold title
+            mov bx, 71
+            mov dx, 40
+            mov al, COL_GOLD
+            mov ah, 3
+            mov cl, 0
+            call draw_text
+
+            mov bx, 71                  ; orange line under title
+            mov dx, 64
+            mov si, 177
+            mov bp, 2
+            mov al, COL_ORANGE
+            call draw_rect
+
+            mov si, str_menu1           ; 1 HIGHWAY
+            mov bx, 125
+            mov dx, 90
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            mov si, str_menu2           ; 2 PARKING
+            mov bx, 125
+            mov dx, 115
+            call draw_text
+
+            mov si, str_menu_esc        ; ESC EXIT
+            mov bx, 144
+            mov dx, 160
+            mov al, 7
+            mov ah, 1
+            call draw_text
+
+            pop es
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; one traffic cone: BX = centre x, DX = top y
+draw_cone:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+            push di
+
+            mov di, bx                  ; di = centre x
+            xor cx, cx                  ; cx = row 0..9
+
+cone_row:   mov si, cx
+            add si, 3                   ; width grows by 1 per row
+            mov bx, si
+            shr bx, 1
+            neg bx
+            add bx, di                  ; left edge = centre - width/2
+
+            mov al, COL_ORANGE
+            cmp cx, 4
+            jb cone_draw
+            cmp cx, 6
+            jae cone_draw
+            mov al, 15                  ; white stripe on rows 4 and 5
+cone_draw:  mov bp, 1
+            call draw_rect
+
+            inc dx
+            inc cx
+            cmp cx, 10
+            jne cone_row
+
+            mov bx, di                  ; black base
+            sub bx, 8
+            mov si, 16
+            mov bp, 3
+            mov al, 0
+            call draw_rect
+
+            pop di
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; banner at the top: PARKING - LEVEL 2
+draw_banner:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov bx, 84                  ; grey border
+            mov dx, 2
+            mov si, 152
+            mov bp, 18
+            mov al, 7
+            call draw_rect
+
+            mov bx, 86                  ; black inside
+            mov dx, 4
+            mov si, 148
+            mov bp, 14
+            mov al, 0
+            call draw_rect
+
+            mov si, str_banner
+            mov bx, 93
+            mov dx, 6
+            mov al, 15
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; full parking screen: lot, bay, parked cars, banner, two cones
+draw_parking_scene:
+            push ax
+            push bx
+            push dx
+
+            mov byte [car_drawing], 0
+            mov byte [car_buffer_mode], 0
+
+            call draw_parking_lot
+            call draw_banner
+
+            mov bx, 119                 ; left cone
+            mov dx, 121
+            call draw_cone
+
+            mov bx, 201                 ; right cone
+            mov dx, 121
+            call draw_cone
+
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; menu: wait for 1, 2 or Esc (digits work only here)
+menu_start:
+            call draw_menu
+            call flush_keys
+
+menu_key:   mov ah, 0x00
+            int 0x16
+
+            cmp al, '1'
+            je start_highway
+            cmp al, '2'
+            je start_parking
+            cmp al, 27
+            je exit_game
+            jmp menu_key
+
+start_highway:
+            mov byte [game_mode], 1
+            call reset_game
+            jmp main_loop
+
+start_parking:
+            mov byte [game_mode], 2
+            call draw_parking_scene
+            call flush_keys
+            jmp parking_loop
+
+
+; placeholder for Day 9 (movement and sensor go here)
+parking_loop:
+            mov ah, 0x00
+            int 0x16
+            cmp al, 27
+            je exit_game
+            jmp parking_loop
+
 start:
             ; set graphics mode
             mov ax, 0x0013
@@ -2255,7 +2476,7 @@ start:
             int 0x10
 			
             call set_colors
-            call reset_game
+            jmp menu_start
 
 
 			
@@ -2588,6 +2809,12 @@ str_dist:   db 'DIST 0000 / 1000 m', 0
 str_score:  db 'SCORE 0000', 0
 str_win:   db 'YOU WIN', 0
 str_parking_p: db 'P', 0
+game_mode:     db 0                 ; 1 = highway, 2 = parking
+str_title:     db 'DR DRIVING LITE', 0
+str_menu1:     db '1 HIGHWAY', 0
+str_menu2:     db '2 PARKING', 0
+str_menu_esc:  db 'ESC EXIT', 0
+str_banner:    db 'PARKING - LEVEL 2', 0
 str_exit:  db 'ESC', 0
 str_retry:  db 'R RETRY', 0
 str_timeup: db 'TIME UP', 0
@@ -2634,8 +2861,15 @@ font_table:
             db 'Y', 0b101,0b101,0b010,0b010,0b010
             db 'W', 0b101,0b101,0b111,0b111,0b101
             db 'N', 0b101,0b111,0b111,0b111,0b101
-		    db 'M', 0b101,0b111,0b111,0b101,0b101
+            db 'M', 0b101,0b111,0b111,0b101,0b101
             db 'P', 0b110,0b101,0b110,0b100,0b100
+            db 'H', 0b101,0b101,0b111,0b101,0b101
+            db 'G', 0b111,0b100,0b101,0b101,0b111
+            db 'A', 0b111,0b101,0b111,0b101,0b101
+            db 'K', 0b101,0b101,0b110,0b101,0b101
+            db 'V', 0b101,0b101,0b101,0b101,0b010
+            db 'X', 0b101,0b101,0b010,0b101,0b101
+            db '-', 0b000,0b000,0b111,0b000,0b000
             db 0         ; end of table
 			; prepare traffic off-screen
 car_buffer_mode: db 0
