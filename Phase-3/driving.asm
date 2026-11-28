@@ -25,6 +25,11 @@ SCORE_PER_M  equ 5              ; score gained per metre
 SENSOR_RED     equ 10           ; gap in pixels: this close or less = red
 SENSOR_YELLOW  equ 24           ; this close or less = yellow
 
+DASH_P    equ 600               ; world length of the dash pattern
+DASH_GAP  equ 150               ; distance between dashes (4 dashes)
+DASH_LEN  equ 70                ; length of one dash
+TREE_P    equ 636               ; world length of the tree pattern
+TREE_GAP  equ 106               ; distance between trees (6 trees)
 ; draw perspective road
 draw_road:
             push ax
@@ -1648,12 +1653,12 @@ draw_scene:
             ; draw highway
             call draw_road
             call draw_road_edges
-            call draw_lanes
+            ; (draw_lanes removed: dashes now scroll)
 
             ; save the empty road before drawing cars
             call save_road_background
 
-            call draw_traffic
+            call redraw_traffic         ; was: call draw_traffic
 
             ; draw car dashboard and information
             call draw_bonnet
@@ -1695,6 +1700,8 @@ redraw_traffic:
 
             ; draw both cars into the buffer
             mov byte [car_buffer_mode], 1
+            call draw_dashes            ; NEW
+            call draw_roadside          ; NEW
             call draw_traffic
             mov byte [car_buffer_mode], 0
 
@@ -1837,13 +1844,21 @@ traffic_tick:
             ; check if 2 timer ticks have passed
             mov ax, dx
             sub ax, [last_tick]
-            cmp ax, 2
+            mov cx, 4                   ; slow: update every 4 ticks
+            cmp byte [speed], 40
+            jb tick_wait
+            mov cx, 3
+            cmp byte [speed], 80
+            jb tick_wait
+            mov cx, 2                   ; fast: update every 2 ticks
+tick_wait:  cmp ax, cx
             jb tick_done
 
             mov [last_tick], dx
 
             call move_traffic
-			call check_collision
+            call check_collision
+            call scroll_step            ; NEW
             call redraw_traffic
 
 tick_done:
@@ -3260,6 +3275,279 @@ parking_right:
             call parking_finish_move
 park_right_end:
             jmp parking_loop
+			
+; advance the scenery; faster car = bigger step
+scroll_step:
+            push ax
+            push bx
+
+            xor ax, ax
+            mov al, [speed]
+            mov bl, 5
+            div bl
+            xor ah, ah
+            add ax, 12                  ; step = 12 + speed/5
+            mov bx, ax
+
+            add [scroll_dash], bx
+            cmp word [scroll_dash], DASH_P
+            jb ss_tree
+            sub word [scroll_dash], DASH_P
+ss_tree:    add [scroll_tree], bx
+            cmp word [scroll_tree], TREE_P
+            jb ss_done
+            sub word [scroll_tree], TREE_P
+ss_done:    pop bx
+            pop ax
+            ret
+
+
+; DX = row: draw the two white lane lines for that row (into the buffer)
+draw_lane_pair:
+            push ax
+            push bx
+            push cx
+            push si
+            push di
+
+            mov ax, dx
+            sub ax, 86
+            shl ax, 1
+            shl ax, 1                   ; (row - 86) * 4
+            mov bx, 9
+            push dx
+            xor dx, dx
+            div bx                      ; ax = widening
+            pop dx
+
+            mov si, 156
+            sub si, ax                  ; left line x
+            mov di, 163
+            add di, ax                  ; right line x
+
+            mov al, 15
+            mov cx, si
+            call draw_pixel
+            mov cx, di
+            call draw_pixel
+
+            cmp dx, 108                 ; nearer dashes are wider
+            jb lp_done
+            mov cx, si
+            dec cx
+            call draw_pixel
+            mov cx, di
+            inc cx
+            call draw_pixel
+
+            cmp dx, 126
+            jb lp_done
+            mov cx, si
+            sub cx, 2
+            call draw_pixel
+            mov cx, di
+            add cx, 2
+            call draw_pixel
+
+lp_done:    pop di
+            pop si
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; four scrolling lane dashes
+draw_dashes:
+            push ax
+            push bx
+            push dx
+            push si
+            push di
+
+            xor si, si                  ; dash number 0..3
+dd_next:    mov ax, si
+            mov bx, DASH_GAP
+            mul bx
+            add ax, DASH_P
+            sub ax, [scroll_dash]
+            cmp ax, DASH_P
+            jb dd_have
+            sub ax, DASH_P
+dd_have:    mov di, ax                  ; di = near end distance
+            mov bx, ax
+            add bx, DASH_LEN            ; bx = far end distance
+
+            cmp di, 64
+            jae dd_near_ok
+            mov di, 64                  ; already under the bonnet
+dd_near_ok: cmp bx, 666
+            jbe dd_far_ok
+            mov bx, 666                 ; horizon
+dd_far_ok:  cmp bx, di
+            jbe dd_skip                 ; nothing visible
+
+            mov ax, 4000                ; row = 80 + 4000 / distance
+            xor dx, dx
+            div di
+            add ax, 80
+            mov di, ax                  ; di = near row
+
+            mov ax, 4000
+            xor dx, dx
+            div bx
+            add ax, 80
+            mov dx, ax                  ; dx = far row (start)
+
+dd_row:     call draw_lane_pair
+            inc dx
+            cmp dx, di
+            jbe dd_row
+
+dd_skip:    inc si
+            cmp si, 4
+            jb dd_next
+
+            pop di
+            pop si
+            pop dx
+            pop bx
+            pop ax
+            ret
+
+
+; one tree: uses tree_row (ground row), tree_s (size), tree_cx (centre x)
+draw_tree:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push bp
+
+            mov ax, [tree_s]
+            shr ax, 1
+            inc ax
+            mov bp, ax                  ; trunk height = s/2 + 1
+
+            mov ax, [tree_s]
+            xor dx, dx
+            mov cx, 5
+            div cx
+            inc ax
+            mov si, ax                  ; trunk width = 1 + s/5
+
+            mov bx, si
+            shr bx, 1
+            neg bx
+            add bx, [tree_cx]           ; trunk left x
+            mov dx, [tree_row]
+            sub dx, bp                  ; trunk top row
+            mov al, 6                   ; brown
+            call draw_rect
+
+            mov si, [tree_s]            ; leaves: s x s square above the trunk
+            mov bx, si
+            shr bx, 1
+            neg bx
+            add bx, [tree_cx]
+            mov dx, [tree_row]
+            sub dx, bp
+            sub dx, si
+            mov bp, si
+            mov al, 63                  ; dark green
+            call draw_rect
+
+            pop bp
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
+
+; six trees, three on each side, growing and moving outward as they pass
+draw_roadside:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            xor si, si                  ; tree number 0..5 (even = left)
+rs_next:    mov ax, si
+            mov bx, TREE_GAP
+            mul bx
+            add ax, TREE_P
+            sub ax, [scroll_tree]
+            cmp ax, TREE_P
+            jb rs_have
+            sub ax, TREE_P
+rs_have:    cmp ax, 64
+            jb rs_skip                  ; already past us
+
+            mov bx, ax
+            mov ax, 4000
+            xor dx, dx
+            div bx
+            add ax, 80
+            mov di, ax                  ; di = ground row
+            mov [tree_row], ax
+
+            mov cx, di
+            sub cx, 86                  ; cx = k (0 far .. 56 near)
+
+            mov ax, cx
+            xor dx, dx
+            mov bx, 6
+            div bx
+            mov bp, ax                  ; bp = k / 6
+            add ax, 2
+            mov [tree_s], ax            ; size = 2 + k/6
+
+            mov ax, cx
+            xor dx, dx
+            mov bx, 3
+            div bx
+            add ax, cx                  ; k + k/3 (road edge shift)
+            add ax, bp
+            mov bx, [tree_s]
+            shr bx, 1
+            add ax, bx
+            add ax, 5                   ; ax = distance outside the road
+
+            test si, 1
+            jnz rs_right
+            mov bx, 150
+            sub bx, ax
+            jmp rs_xset
+rs_right:   mov bx, 170
+            add bx, ax
+rs_xset:    mov [tree_cx], bx
+
+            mov ax, [tree_s]            ; keep clear of the wheel side
+            shr ax, 1
+            add ax, bx
+            cmp ax, 254
+            ja rs_skip
+
+            call draw_tree
+
+rs_skip:    inc si
+            cmp si, 6
+            jb rs_next
+
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
 
 start:
             ; set graphics mode
@@ -3694,6 +3982,11 @@ font_table:
             db 0         ; end of table
 			; prepare traffic off-screen
 car_buffer_mode: db 0
+scroll_dash: dw 0
+scroll_tree: dw 0
+tree_row:    dw 0
+tree_s:      dw 0
+tree_cx:     dw 0
 traffic_frame: times 18240 db 0
 			; saved road background from rows 86 to 142
 road_background: times 18240 db 0
