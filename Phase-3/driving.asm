@@ -1,4 +1,4 @@
-; Dr. Driving Lite - Phase 1
+; Dr. Driving Lite - Final Phase 3 (Highway + first-person Parking)
 [org 0x0100]
 jmp start
 
@@ -132,10 +132,56 @@ draw_pixel:
 
 
 pixel_projected:
+            ; Parking uses a first-person view: move the scenery instead of
+            ; drawing a yellow car in front of the windshield.
+            cmp byte [parking_camera_mode], 0
+            je pixel_camera_done
+
+            mov si, [parking_x]
+            sub si, 154                ; starting player x
+            sar si, 1                  ; gentle horizontal camera movement
+            sub cx, si
+
+            mov si, 140                ; starting player y
+            sub si, [parking_y]
+            sar si, 1                  ; keep the P bay visible near success
+            sar si, 1
+            add dx, si
+
+            ; scenery stays above the bonnet / dashboard
+            cmp dx, 66
+            jb pixel_camera_clip
+            cmp dx, 143
+            jb pixel_camera_done
+pixel_camera_clip:
+            jmp pixel_end
+
+pixel_camera_done:
             cmp cx, 320
             jae pixel_end
 
             mov bl, al
+
+            ; Parking camera frames are prepared in RAM before display.
+            cmp byte [parking_buffer_mode], 0
+            je pixel_not_parking_buffer
+            cmp dx, 66
+            jb pixel_end
+            cmp dx, 143
+            jae pixel_end
+            mov ax, dx
+            sub ax, 66
+            mov di, 320
+            mul di
+            add ax, cx
+            add ax, traffic_frame
+            mov di, ax
+            push cs
+            pop es
+            mov [es:di], bl
+            jmp pixel_end
+
+pixel_not_parking_buffer:
 
             ; choose traffic buffer or screen
             cmp byte [car_buffer_mode], 0
@@ -332,6 +378,17 @@ draw_rect:
             cmp bp, 0
             je rect_end
 
+            ; Fast VRAM rectangles for Parking only.
+            ; Highway keeps the original per-pixel drawing path.
+            cmp byte [game_mode], 2
+            jne rect_row
+            cmp byte [car_drawing], 0
+            jne rect_row
+            cmp byte [car_buffer_mode], 0
+            jne rect_row
+            call parking_fast_rect
+            jmp rect_end
+
 rect_row:   mov cx, bx
             push si
 
@@ -353,6 +410,135 @@ rect_end:   pop bp
             pop ax
             ret
 		
+
+; Fast filled rectangle for Parking (8086 real-mode A000 video memory).
+; Input: BX=x, DX=y, SI=width, BP=height, AL=palette colour.
+; When the parking camera is active, translate the scene coordinates
+; and clip all scenery above the fixed orange bonnet.
+parking_fast_rect:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+            push es
+
+            cmp byte [parking_camera_mode], 0
+            je park_fr_xclip
+
+            mov di, [parking_x]
+            sub di, 154
+            sar di, 1
+            sub bx, di
+
+            mov di, 140
+            sub di, [parking_y]
+            sar di, 1
+            sar di, 1
+            add dx, di
+
+park_fr_xclip:
+            ; Clamp horizontally to the 320-pixel display.
+            cmp bx, 0
+            jge park_fr_xpositive
+            add si, bx
+            xor bx, bx
+park_fr_xpositive:
+            cmp bx, 320
+            jl park_fr_xvisible
+            jmp park_fr_done
+park_fr_xvisible:
+            mov di, 320
+            sub di, bx
+            cmp si, di
+            jle park_fr_xready
+            mov si, di
+park_fr_xready:
+            cmp si, 0
+            jg park_fr_width_ok
+            jmp park_fr_done
+park_fr_width_ok:
+
+            ; Camera scenery is allowed only on lines 66..142.
+            cmp byte [parking_camera_mode], 0
+            je park_fr_normal_y
+            cmp dx, 66
+            jge park_fr_camera_top_ok
+            mov di, 66
+            sub di, dx
+            sub bp, di
+            mov dx, 66
+park_fr_camera_top_ok:
+            mov di, 143
+            jmp park_fr_y_upper
+
+park_fr_normal_y:
+            cmp dx, 0
+            jge park_fr_y_positive
+            add bp, dx
+            xor dx, dx
+park_fr_y_positive:
+            mov di, 200
+
+park_fr_y_upper:
+            cmp dx, di
+            jge park_fr_done
+            sub di, dx
+            cmp bp, di
+            jle park_fr_height_ok
+            mov bp, di
+park_fr_height_ok:
+            cmp bp, 0
+            jle park_fr_done
+
+            ; Screen: 320*y+x. Staging: traffic_frame+320*(y-66)+x.
+            push ax
+            mov ax, dx
+            cmp byte [parking_buffer_mode], 0
+            je park_fr_offset_done
+            sub ax, 66
+park_fr_offset_done:
+            mov di, 320
+            mul di
+            add ax, bx
+            cmp byte [parking_buffer_mode], 0
+            je park_fr_screen
+            add ax, traffic_frame
+            mov di, ax
+            push cs
+            pop es
+            jmp park_fr_output_ready
+park_fr_screen:
+            mov di, ax
+            mov ax, 0xA000
+            mov es, ax
+park_fr_output_ready:
+            pop ax
+            mov bx, si
+            mov si, bp
+            cld
+
+park_fr_row:
+            mov cx, bx
+            rep stosb
+            add di, 320
+            sub di, bx
+            dec si
+            jnz park_fr_row
+
+park_fr_done:
+            pop es
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
 set_colors:
             push ax
             push bx
@@ -484,7 +670,7 @@ draw_dashboard:
             ret
 
 
-; draw two parked cars
+; draw three parked cars, as required for Phase 3
 draw_parked_cars:
             push ax
             push bx
@@ -492,108 +678,108 @@ draw_parked_cars:
             push si
             push bp
 
-            ; large white parked car at the left (x 68..109)
+            ; large white car on the left
             mov bx, 68
-            mov dx, 88
+            mov dx, 85
             mov si, 42
-            mov bp, 27
+            mov bp, 30
             mov al, 15
             call draw_rect
 
-            mov bx, 73                   ; white roof
-            mov dx, 85
-            mov si, 32
+            mov bx, 72
+            mov dx, 82
+            mov si, 34
             mov bp, 3
             call draw_rect
 
-            mov bx, 75                   ; rear window
-            mov dx, 92
-            mov si, 28
+            mov bx, 74
+            mov dx, 89
+            mov si, 30
             mov bp, 12
             mov al, 58
             call draw_rect
 
-            mov bx, 68                   ; grey bumper
+            mov bx, 68
             mov dx, 110
             mov si, 42
             mov bp, 5
             mov al, 7
             call draw_rect
 
-            mov bx, 70                   ; left brake light
-            mov dx, 109
-            mov si, 7
-            mov bp, 5
+            mov bx, 69
+            mov dx, 107
+            mov si, 8
+            mov bp, 6
             mov al, 12
             call draw_rect
-            mov bx, 101                  ; right brake light
+            mov bx, 101
             call draw_rect
 
-            ; small red car farther ahead, left of the bay
+            ; small distant red car
             mov bx, 116
-            mov dx, 91
+            mov dx, 89
             mov si, 22
-            mov bp, 15
+            mov bp, 16
             mov al, 12
             call draw_rect
 
-            mov bx, 119                  ; small roof
-            mov dx, 89
-            mov si, 16
+            mov bx, 118
+            mov dx, 87
+            mov si, 18
             mov bp, 2
             call draw_rect
 
-            mov bx, 119                  ; small back window
-            mov dx, 94
+            mov bx, 119
+            mov dx, 92
             mov si, 16
-            mov bp, 6
+            mov bp, 7
             mov al, 58
             call draw_rect
 
-            mov bx, 118                  ; small tail lights
-            mov dx, 102
-            mov si, 4
+            mov bx, 118
+            mov dx, 101
+            mov si, 5
             mov bp, 2
             mov al, COL_ORANGE
             call draw_rect
             mov bx, 132
             call draw_rect
 
-            ; large red parked car on the right (x 214..259)
+            ; large red car on the right
             mov bx, 214
-            mov dx, 84
-            mov si, 46
-            mov bp, 43
+            mov dx, 83
+            mov si, 48
+            mov bp, 31
             mov al, 12
             call draw_rect
 
-            mov bx, 219                  ; red roof
+            mov bx, 217
             mov dx, 81
-            mov si, 36
-            mov bp, 3
+            mov si, 42
+            mov bp, 2
             call draw_rect
 
-            mov bx, 220                  ; large dark rear window
-            mov dx, 89
-            mov si, 34
-            mov bp, 17
+            mov bx, 220
+            mov dx, 87
+            mov si, 36
+            mov bp, 15
             mov al, 58
             call draw_rect
 
-            mov bx, 214                  ; darker lower bumper
-            mov dx, 122
-            mov si, 46
-            mov bp, 5
+            mov bx, 214
+            mov dx, 110
+            mov si, 48
+            mov bp, 4
             mov al, 4
             call draw_rect
 
-            mov bx, 217                  ; bright taillights
-            mov dx, 114
+            mov bx, 216
+            mov dx, 105
             mov si, 7
             mov bp, 6
             mov al, COL_ORANGE
             call draw_rect
-            mov bx, 250
+            mov bx, 253
             call draw_rect
 
             pop bp
@@ -602,6 +788,7 @@ draw_parked_cars:
             pop bx
             pop ax
             ret
+
 
 draw_parking_bay:
             push ax
@@ -612,51 +799,53 @@ draw_parking_bay:
             push di
             push bp
 
-            ; trapezoid parking bay: narrow at the far end, wide near us
-            mov bx, 145                 ; left boundary at top
-            mov di, 175                 ; right boundary at top
-            mov dx, 103                 ; top of the parking bay
-            xor cx, cx                  ; row counter
+            ; The bay has a narrow far end and a wide near end.
+            ; Logical coordinates: top at y=101, bottom at y=125.
+            ; The camera only changes the drawing, not these coordinates.
+            mov bx, 143
+            mov di, 177
+            mov dx, 101
+            xor cx, cx
 
 bay_row:
-            mov si, di                  ; fill between the side lines
+            mov si, di
             sub si, bx
             inc si
             mov bp, 1
-            mov al, 63                  ; dark green parking bay
+            mov al, 63                   ; green fill
             call draw_rect
 
             push cx
-            mov al, 15                  ; white side lines
+            mov al, 15                   ; thin white bay sides
             mov cx, bx
             call draw_pixel
             mov cx, di
             call draw_pixel
             pop cx
 
+            ; Widen on three out of every four rows.
             inc cx
-            test cl, 1                  ; widen every second row
-            jnz bay_next
+            test cl, 3
+            jz bay_next
             dec bx
             inc di
 
 bay_next:
             inc dx
-            cmp dx, 135
+            cmp dx, 126
             jb bay_row
 
-            ; distant white edge of the bay
-            mov bx, 145
-            mov dx, 102
-            mov si, 31
-            mov bp, 2
+            mov bx, 143
+            mov dx, 100
+            mov si, 35
+            mov bp, 1
             mov al, 15
             call draw_rect
 
-            ; visible P in the middle
+            ; P is painted on the parking bay.
             mov si, str_parking_p
             mov bx, 156
-            mov dx, 111
+            mov dx, 109
             mov al, 15
             mov ah, 2
             mov cl, 0
@@ -681,33 +870,32 @@ draw_parking_lot:
             push bp
             push es
 
-            ; top: sky, green horizon, then a grey asphalt lot
+            mov byte [parking_camera_mode], 0
             mov ax, 0xA000
             mov es, ax
             xor di, di
             cld
 
-            mov al, 33                  ; blue sky, y = 0..66
-            mov cx, 21440
+            ; Figure 2 composition: sky, grass, asphalt.
+            mov al, 33                  ; sky y=0..65
+            mov cx, 21120
             rep stosb
 
-            mov al, 34                  ; green grass, y = 67..89
-            mov cx, 7360
+            mov al, 34                  ; grass y=66..86
+            mov cx, 6720
             rep stosb
 
-            mov al, 62                  ; grey lot, y = 90..199
-            mov cx, 35200
+            mov al, 62                  ; asphalt y=87..199
+            mov cx, 36160
             rep stosb
 
-            mov bx, 0                   ; darker green horizon band
-            mov dx, 85
-            mov si, 320
-            mov bp, 5
-            mov al, 63
-            call draw_rect
-
+            ; Draw lot obstacles relative to the moving first-person camera.
+            mov byte [parking_camera_mode], 1
             call draw_parking_bay
             call draw_parked_cars
+            mov byte [parking_camera_mode], 0
+
+            ; Bonnet and instruments never move with the camera.
             call draw_bonnet
             call draw_dashboard
 
@@ -720,6 +908,7 @@ draw_parking_lot:
             pop bx
             pop ax
             ret
+
 
 draw_lanes:
             push ax
@@ -1378,6 +1567,102 @@ wheel_next: inc cx
             ret
 			
 			
+; Parking steering wheel: large black rim, two spokes and grey hub.
+; It fits inside the 320x200 screen and does not cover the fuel gauge.
+; Scanline rectangles avoid slow pixel-by-pixel BIOS drawing.
+draw_parking_wheel:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push bp
+
+            xor di, di
+            mov dx, 126                  ; 73 scanlines: 126..198
+
+park_big_row:
+            xor ah, ah
+            mov al, [park_wheel_outer+di]
+            mov bp, ax                   ; outer radius for current row
+            mov al, [park_wheel_inner+di]
+            cmp al, 255                  ; no inner hole at top/bottom
+            je park_big_full
+
+            xor ah, ah
+            mov cx, ax                   ; inner radius
+            mov bx, 281
+            sub bx, bp                   ; left rim start
+            mov si, bp
+            sub si, cx                   ; thickness of left rim
+            push bp
+            mov bp, 1
+            mov al, 0
+            call draw_rect
+            pop bp
+
+            mov bx, 281
+            add bx, cx
+            inc bx                       ; right rim begins after hole
+            mov si, bp
+            sub si, cx
+            mov bp, 1
+            mov al, 0
+            call draw_rect
+            jmp park_big_spokes
+
+park_big_full:
+            mov bx, 281
+            sub bx, bp
+            mov si, bp
+            shl si, 1
+            inc si                       ; entire outer chord
+            mov bp, 1
+            mov al, 0
+            call draw_rect
+
+park_big_spokes:
+            ; Horizontal spoke joins the central hub to the rim.
+            cmp dx, 160
+            jb park_big_hub
+            cmp dx, 164
+            ja park_big_hub
+            mov bx, 254
+            mov si, 55
+            mov bp, 1
+            mov al, 0
+            call draw_rect
+
+park_big_hub:
+            mov al, [park_wheel_hub+di]
+            cmp al, 255
+            je park_big_next
+            xor ah, ah
+            mov bx, 281
+            sub bx, ax
+            mov si, ax
+            shl si, 1
+            inc si
+            mov bp, 1
+            mov al, COL_HUB
+            call draw_rect
+
+park_big_next:
+            inc di
+            inc dx
+            cmp di, 73
+            jne park_big_row
+
+            pop bp
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
+            ret
+
 ; top-left text: white "DIST 420 / 1000 m" and gold "SCORE 4793"
 draw_topinfo:
             push ax
@@ -2307,6 +2592,8 @@ reset_parking:
 
             mov word [sensor_dist], 0
             mov byte [sensor_level_shown], 255
+            mov byte [parking_camera_mode], 0
+            mov byte [parking_buffer_mode], 0
 
             mov byte [car_drawing], 0
             mov byte [car_buffer_mode], 0
@@ -2385,6 +2672,7 @@ draw_menu:
 
             mov byte [car_drawing], 0
             mov byte [car_buffer_mode], 0
+            mov byte [parking_camera_mode], 0
 
             mov ax, 0xA000              ; black background
             mov es, ax
@@ -2461,9 +2749,9 @@ cone_row:   mov si, cx
             add bx, di                  ; left edge = centre - width/2
 
             mov al, COL_ORANGE
-            cmp cx, 4
-            jb cone_draw
             cmp cx, 6
+            jb cone_draw
+            cmp cx, 9
             jae cone_draw
             mov al, 15                  ; white stripe on rows 4 and 5
 cone_draw:  mov bp, 1
@@ -2471,12 +2759,12 @@ cone_draw:  mov bp, 1
 
             inc dx
             inc cx
-            cmp cx, 10
+            cmp cx, 17
             jne cone_row
 
             mov bx, di                  ; black base
-            sub bx, 8
-            mov si, 16
+            sub bx, 10
+            mov si, 20
             mov bp, 3
             mov al, 0
             call draw_rect
@@ -2500,25 +2788,19 @@ draw_banner:
             push si
             push bp
 
-            mov bx, 84                  ; grey border
-            mov dx, 2
-            mov si, 152
-            mov bp, 18
-            mov al, 7
-            call draw_rect
-
-            mov bx, 86                  ; black inside
-            mov dx, 4
-            mov si, 148
-            mov bp, 14
+            ; Compact dark top banner, as in Figure 2.
+            mov bx, 109
+            mov dx, 3
+            mov si, 103
+            mov bp, 15
             mov al, 0
             call draw_rect
 
             mov si, str_banner
-            mov bx, 93
-            mov dx, 6
+            mov bx, 126
+            mov dx, 8
             mov al, 15
-            mov ah, 2
+            mov ah, 1
             mov cl, 0
             call draw_text
 
@@ -2564,33 +2846,44 @@ draw_parking_scene:
             mov byte [car_buffer_mode], 0
 
             call draw_parking_lot
+
+            ; Cones share the camera movement with the other obstacles.
+            mov byte [parking_camera_mode], 1
+            mov bx, 108                 ; left cone
+            mov dx, 102
+            call draw_cone
+            mov bx, 211                 ; right cone
+            mov dx, 102
+            call draw_cone
+            mov byte [parking_camera_mode], 0
+
             call draw_banner
             call parking_draw_score
-
-            mov bx, 119                 ; left cone beside bay
-            mov dx, 121
-            call draw_cone
-            mov bx, 201                 ; right cone beside bay
-            mov dx, 121
-            call draw_cone
-
-            ; same recognizable instruments as Highway/Figure 2
             call draw_timebar
             call draw_speedbox
             call draw_fuelbar
-            call draw_wheel
+            call draw_parking_wheel
             call parking_draw_gear
             call parking_sensor_init
+            call parking_draw_guide
 
-            ; moving car remains visible for the playable parking level
-            call parking_save_under
-            call parking_draw_player
-
+            cmp byte [parking_hit], 0
+            je parking_scene_ok
+            mov si, str_parking_hit
+            mov bx, 145
+            mov dx, 154
+            mov al, 12
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+parking_scene_ok:
             pop dx
             pop bx
             pop ax
             ret
 
+
+; Legacy top-down car helper (not called in the first-person scene).
 parking_draw_player:
             push ax
             push bx
@@ -2782,7 +3075,7 @@ park_rect_done:
             pop ax
             ret
 
-; check both parked cars and Zara's two cone locations
+; check all three parked cars and both parking cones
 parking_check_contact:
             push bx
             push dx
@@ -2790,30 +3083,30 @@ parking_check_contact:
             push bp
 
             mov bx, 68               ; white parked car
-            mov dx, 85
+            mov dx, 82
             mov si, 42
-            mov bp, 30
+            mov bp, 33
             call parking_test_rect
 
             mov bx, 214              ; large red parked car
             mov dx, 81
-            mov si, 46
-            mov bp, 46
+            mov si, 48
+            mov bp, 33
             call parking_test_rect
 
             mov bx, 116              ; small red parked car
-            mov dx, 89
+            mov dx, 87
             mov si, 22
-            mov bp, 17
+            mov bp, 18
             call parking_test_rect
 
-            mov bx, 111              ; left cone, including black base
-            mov dx, 121
-            mov si, 16
-            mov bp, 13
+            mov bx, 98               ; left cone, including black base
+            mov dx, 102
+            mov si, 20
+            mov bp, 20
             call parking_test_rect
 
-            mov bx, 193              ; right cone
+            mov bx, 201              ; right cone
             call parking_test_rect
 
             pop bp
@@ -2822,14 +3115,102 @@ parking_check_contact:
             pop bx
             ret
 
-; after a move, check contact, save background, and draw new car
+; After a move, keep the dashboard and bonnet on screen.
+; Redraw only the moving part of the parking view, avoiding flicker.
 parking_finish_move:
             call parking_check_contact
-            call parking_save_under
-            call parking_draw_player
-			call parking_update_sensor
             call update_speed_text
+            call parking_redraw_motion
             call draw_speed_digits
+            call parking_draw_guide
+            ret
+
+; Refresh scenery ONLY above the fixed bonnet (rows 66..142).
+; This is much faster than clearing and redrawing the entire screen.
+parking_redraw_motion:
+            push ax
+            push bx
+            push cx
+            push dx
+            push si
+            push di
+            push ds
+            push es
+
+            mov byte [parking_camera_mode], 0
+            mov byte [parking_buffer_mode], 1
+
+            ; Prepare the moving scenery in RAM, not directly on screen.
+            ; 77 rows (66..142) need 24640 bytes in the scratch buffers.
+            push cs
+            pop es
+            mov di, traffic_frame
+            mov al, 34
+            mov cx, 6720            ; grass: 21 rows
+            cld
+            rep stosb
+            mov al, 62
+            mov cx, 17920           ; asphalt: 56 rows
+            rep stosb
+
+            mov byte [parking_camera_mode], 1
+            call draw_parking_bay
+            call draw_parked_cars
+            mov bx, 108
+            mov dx, 102
+            call draw_cone
+            mov bx, 211
+            mov dx, 102
+            call draw_cone
+            mov byte [parking_camera_mode], 0
+            mov byte [parking_buffer_mode], 0
+
+            ; Copy only the region that can move.
+            ; Keep the time bar at x=8..13 and parking wheel on screen.
+            push cs
+            pop ds
+            mov si, traffic_frame
+            mov ax, 0xA000
+            mov es, ax
+            mov di, 21120           ; start of screen row 66
+            cld
+
+            ; Rows 66..125: copy columns 32..319 (288 bytes).
+            mov bx, 60
+park_copy_upper:
+            add si, 32
+            add di, 32
+            mov cx, 144            ; 144 words = 288 bytes
+            rep movsw
+            ; SI and DI are now at the start of the next row.
+            dec bx
+            jnz park_copy_upper
+
+            ; Rows 126..142: copy columns 32..247 (216 bytes).
+            ; Do not overwrite the left edge of the parking wheel.
+            mov bx, 17
+park_copy_lower:
+            add si, 32
+            add di, 32
+            mov cx, 108            ; 108 words = 216 bytes
+            rep movsw
+            add si, 72             ; 320 - (32 + 216) = 72
+            add di, 72
+            dec bx
+            jnz park_copy_lower
+
+            ; The sensor overlaps rows 136..142, so refresh it only.
+            ; Do not redraw the fixed time bar or steering wheel.
+            call parking_update_sensor
+
+            pop es
+            pop ds
+            pop di
+            pop si
+            pop dx
+            pop cx
+            pop bx
+            pop ax
             ret
 
 ; move forward or backward every 3 BIOS ticks while speed is nonzero
@@ -2862,7 +3243,6 @@ park_tick_ready:
             mov bx, 3               ; speed 25..30: 3 pixels
 
 park_tick_step:
-            call parking_restore_under
             mov ax, [parking_y]
             cmp byte [reversing], 0
             jne park_tick_reverse
@@ -2948,30 +3328,30 @@ parking_update_sensor:
             mov word [sensor_dist], 9999
 
             mov bx, 68                  ; white parked car
-            mov dx, 85
+            mov dx, 82
             mov si, 42
-            mov bp, 30
+            mov bp, 33
             call parking_sensor_rect
 
             mov bx, 214                 ; large red parked car
             mov dx, 81
-            mov si, 46
-            mov bp, 46
+            mov si, 48
+            mov bp, 33
             call parking_sensor_rect
 
             mov bx, 116                 ; small red parked car
-            mov dx, 89
+            mov dx, 87
             mov si, 22
-            mov bp, 17
+            mov bp, 18
             call parking_sensor_rect
 
-            mov bx, 111                 ; left cone
-            mov dx, 121
-            mov si, 16
-            mov bp, 13
+            mov bx, 98                  ; left cone
+            mov dx, 102
+            mov si, 20
+            mov bp, 20
             call parking_sensor_rect
 
-            mov bx, 193                 ; right cone
+            mov bx, 201                 ; right cone
             call parking_sensor_rect
 
             mov al, 0                   ; green: far
@@ -2983,9 +3363,9 @@ parking_update_sensor:
             mov al, 2                   ; red: closest
 
 sensor_level_set:
-            cmp al, [sensor_level_shown]
-            je sensor_update_done       ; same colour: no redraw
             mov [sensor_level_shown], al
+            ; Refresh the distance text and lamps after scenery redraw,
+            ; even when the green/yellow/red band stays the same.
             call parking_draw_sensor
 
 sensor_update_done:
@@ -3001,47 +3381,132 @@ sensor_update_done:
 parking_draw_sensor:
             push ax
             push bx
+            push cx
             push dx
             push si
             push bp
 
-            mov bx, 62                  ; clear bar on left dashboard
-            mov dx, 181
-            mov si, 30
+            ; Show an approximate distance, updated on each movement.
+            ; 100 world pixels = 1.0 m in this simple HUD scale.
+            mov ax, [sensor_dist]
+            cmp ax, 994
+            jbe sensor_distance_ok
+            mov ax, 994
+sensor_distance_ok:
+            add ax, 5                   ; round to one decimal
+            mov bl, 100
+            div bl
+            add al, '0'
+            mov [str_sensor_readout+7], al
+
+            mov al, ah
+            xor ah, ah
+            mov bl, 10
+            div bl
+            add al, '0'
+            mov [str_sensor_readout+9], al
+
+            ; Centered sensor label below the visible parking bay.
+            mov bx, 131
+            mov dx, 136
+            mov si, 62
             mov bp, 7
-            mov al, 0
+            mov al, 62
             call draw_rect
 
-            mov bx, 62
-            mov dx, 181
-            mov bp, 7
+            mov si, str_sensor_readout
+            mov bx, 135
+            mov dx, 137
+            mov al, 15
+            mov ah, 1
+            mov cl, 0
+            call draw_text
 
-            cmp byte [sensor_level_shown], 0
-            jne sensor_not_green
-            mov si, 10
+            ; Eight segmented indicator lamps:
+            ; green=3 illuminated, yellow=5, red=8.
+            mov cx, 8
+            mov bx, 122
+sensor_block_loop:
+            mov dx, 145
+            mov si, 8
+            mov bp, 5
+            mov al, 0                   ; dark/empty lamp
+
+            cmp cx, 6                   ; first three lamps
+            jae sensor_green_slot
+            cmp cx, 4                   ; next two lamps
+            jae sensor_yellow_slot
+            jmp sensor_red_slot
+
+sensor_green_slot:
             mov al, COL_FUEL
-            jmp sensor_fill
-sensor_not_green:
-            cmp byte [sensor_level_shown], 1
-            jne sensor_red
-            mov si, 20
-            mov al, 14                  ; yellow
-            jmp sensor_fill
-sensor_red: mov si, 30
-            mov al, 12                  ; red
-sensor_fill:
+            jmp sensor_block_draw
+
+sensor_yellow_slot:
+            cmp byte [sensor_level_shown], 0
+            je sensor_block_draw
+            mov al, 14
+            jmp sensor_block_draw
+
+sensor_red_slot:
+            cmp byte [sensor_level_shown], 2
+            jne sensor_block_draw
+            mov al, 12
+
+sensor_block_draw:
             call draw_rect
+            add bx, 10
+            loop sensor_block_loop
 
             pop bp
             pop si
             pop dx
+            pop cx
             pop bx
             pop ax
             ret
 
-
-; draw sensor frame and label in its own dashboard space
 parking_sensor_init:
+            mov byte [sensor_level_shown], 255
+            call parking_update_sensor
+            ret
+
+
+; True if the hidden player collision box is entirely inside the P bay.
+; AL = 1 inside, AL = 0 outside. Works even while the car moves.
+parking_position_ready:
+            push bx
+            push dx
+            mov al, 0
+            mov bx, [parking_y]
+            cmp bx, 101
+            jb park_position_done
+            cmp bx, 110
+            ja park_position_done
+            sub bx, 101
+            mov dx, bx
+            shr dx, 1
+            shr dx, 1
+            sub bx, dx
+            mov dx, 143
+            sub dx, bx
+            inc dx
+            cmp word [parking_x], dx
+            jb park_position_done
+            mov dx, 177
+            add dx, bx
+            sub dx, 12
+            cmp word [parking_x], dx
+            ja park_position_done
+            mov al, 1
+park_position_done:
+            pop dx
+            pop bx
+            ret
+
+; A clear cue on the bonnet: DRIVE TO P or BRAKE NOW.
+; The actual success rule is unchanged: speed zero, inside, no collision.
+parking_draw_guide:
             push ax
             push bx
             push cx
@@ -3049,24 +3514,48 @@ parking_sensor_init:
             push si
             push bp
 
-            mov bx, 60                  ; light grey border
-            mov dx, 179
-            mov si, 34
-            mov bp, 11
-            mov al, 7
+            mov bx, 119
+            mov dx, 152
+            mov si, 84
+            mov bp, 14
+            mov al, 0
             call draw_rect
 
-            mov si, str_sensor          ; SENSOR label above the bar
-            mov bx, 61
-            mov dx, 172
+            cmp byte [parking_hit], 0
+            jne park_guide_hit
+            call parking_position_ready
+            cmp al, 1
+            jne park_guide_drive
+
+            mov si, str_park_brake
+            mov bx, 125
+            mov dx, 154
+            mov al, 14
+            mov ah, 2
+            mov cl, 0
+            call draw_text
+            jmp park_guide_done
+
+park_guide_drive:
+            mov si, str_park_drive
+            mov bx, 141
+            mov dx, 156
             mov al, 15
             mov ah, 1
             mov cl, 0
             call draw_text
+            jmp park_guide_done
 
-            mov byte [sensor_level_shown], 255
-            call parking_update_sensor
+park_guide_hit:
+            mov si, str_parking_hit
+            mov bx, 149
+            mov dx, 154
+            mov al, 12
+            mov ah, 2
+            mov cl, 0
+            call draw_text
 
+park_guide_done:
             pop bp
             pop si
             pop dx
@@ -3077,31 +3566,18 @@ parking_sensor_init:
 
 ; HAREEM DAY 10 - success only when completely inside the P bay
 ; player car is 12 pixels wide and 16 pixels tall
-; tapered visible bay: x 145..175 at top (y103), x129..191 at bottom (y134)
+; visible bay: x143..177 at y101, widening to x125..195 by y125
 ; returns AL = 1 for success, or AL = 0 otherwise
 parking_check_success:
             mov al, 0
-            cmp byte [speed], 0         ; must be fully stopped
+            cmp byte [speed], 0
             jne park_not_ready
-            cmp byte [parking_hit], 0   ; no object touched during this run
+            cmp byte [parking_hit], 0
             jne park_not_ready
-
-            cmp word [parking_x], 145  ; safely inside the tapered bay
-            jb park_not_ready
-            cmp word [parking_x], 163  ; car width = 12 pixels
-            ja park_not_ready
-            cmp word [parking_y], 106  ; above this is not fully inside
-            jb park_not_ready
-            cmp word [parking_y], 116  ; car height = 16 pixels
-            ja park_not_ready
-
-            mov al, 1
+            call parking_position_ready
 park_not_ready:
             ret
 
-
-; display a short message and stop Parking gameplay after success
-; Zara will connect end-of-level return-to-menu during her Day 10 work
 parking_success:
             mov bx, 92                 ; grey frame
             mov dx, 60
@@ -3261,7 +3737,6 @@ park_reverse_end:
 parking_left:
             cmp word [parking_x], 24
             jbe park_left_end
-            call parking_restore_under
             sub word [parking_x], 4
             call parking_finish_move
 park_left_end:
@@ -3270,7 +3745,6 @@ park_left_end:
 parking_right:
             cmp word [parking_x], 284
             jae park_right_end
-            call parking_restore_under
             add word [parking_x], 4
             call parking_finish_move
 park_right_end:
@@ -3828,6 +4302,33 @@ exit_game:
             mov ax, 0x4c00
             int 0x21
 
+
+; Horizontal half-widths of wheel for rows y126..198.
+park_wheel_outer:
+            db 0, 8, 11, 14, 16, 18, 19, 21, 22, 23, 24, 25
+            db 26, 27, 28, 29, 29, 30, 31, 31, 32, 32, 33, 33
+            db 33, 34, 34, 34, 35, 35, 35, 35, 35, 35, 35, 35
+            db 36, 35, 35, 35, 35, 35, 35, 35, 35, 34, 34, 34
+            db 33, 33, 33, 32, 32, 31, 31, 30, 29, 29, 28, 27
+            db 26, 25, 24, 23, 22, 21, 19, 18, 16, 14, 11, 8
+            db 0
+park_wheel_inner:
+            db 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 7, 10
+            db 12, 14, 15, 16, 18, 19, 20, 20, 21, 22, 23, 23
+            db 24, 24, 25, 25, 25, 26, 26, 26, 26, 26, 26, 26
+            db 27, 26, 26, 26, 26, 26, 26, 26, 25, 25, 25, 24
+            db 24, 23, 23, 22, 21, 20, 20, 19, 18, 16, 15, 14
+            db 12, 10, 7, 0, 255, 255, 255, 255, 255, 255, 255, 255
+            db 255
+park_wheel_hub:
+            db 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+            db 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+            db 255, 255, 0, 4, 6, 7, 8, 8, 9, 9, 9, 9
+            db 10, 9, 9, 9, 9, 8, 8, 7, 6, 4, 0, 255
+            db 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+            db 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255
+            db 255
+
 color_table:
             db 35, 58, 30,  8           ; orange (bonnet)
             db 36,  9,  9, 11           ; dashboard dark grey
@@ -3907,6 +4408,8 @@ str_score:  db 'SCORE 0000', 0
 str_win:   db 'YOU WIN', 0
 str_parking_p: db 'P', 0
 str_parking_success: db 'PARKING SUCCESS', 0
+str_park_brake: db 'BRAKE NOW', 0
+str_park_drive: db 'DRIVE TO P', 0
 
 ; HAREEM DAY 9 parking movement and collision state
 parking_x: dw 154
@@ -3916,6 +4419,10 @@ last_parking_tick: dw 0
 parking_under: times 192 db 0  ; 12 x 16 background under player car
 sensor_dist:        dw 0
 sensor_level_shown: db 255      ; 0 green, 1 yellow, 2 red, 255 = not drawn yet
+parking_camera_mode: db 0     ; 1 while drawing moving parking scenery
+parking_buffer_mode: db 0     ; 1 during off-screen Parking rendering
+str_sensor_readout: db 'SENSOR 0.0 m', 0
+str_parking_hit:    db 'HIT', 0
 str_sensor:         db 'SENSOR', 0
 game_mode:     db 0                 ; 1 = highway, 2 = parking
 str_title:     db 'DR DRIVING LITE', 0
@@ -3950,6 +4457,7 @@ font_table:
             db '7', 0b111,0b001,0b001,0b010,0b010
             db '8', 0b111,0b101,0b111,0b101,0b111
             db '9', 0b111,0b101,0b111,0b001,0b111
+            db 'B', 0b110,0b101,0b110,0b101,0b110
             db 'C', 0b111,0b100,0b100,0b100,0b111
             db 'D', 0b110,0b101,0b101,0b101,0b110
             db 'E', 0b111,0b100,0b111,0b100,0b111
@@ -3979,6 +4487,7 @@ font_table:
             db 'V', 0b101,0b101,0b101,0b101,0b010
             db 'X', 0b101,0b101,0b010,0b101,0b101
             db '-', 0b000,0b000,0b111,0b000,0b000
+            db '.', 0b000,0b000,0b000,0b000,0b010
             db 0         ; end of table
 			; prepare traffic off-screen
 car_buffer_mode: db 0
