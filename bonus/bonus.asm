@@ -3767,8 +3767,9 @@ parking_check_success:
 park_not_ready:
             ret
 
-; Shows the success box and waits for M, R or Esc.
+; Shows the parking result box and waits for M, R or Esc.
 parking_success:
+parking_failed:
             mov bx, 92                  ; grey frame
             mov dx, 45
             mov si, 136
@@ -3785,8 +3786,14 @@ parking_success:
 
             mov si, str_parking_success
             mov bx, 100
-            mov dx, 48
             mov al, COL_GOLD
+            cmp byte [parking_hit], 0
+            je park_result_draw
+            mov si, str_parking_failed
+            mov bx, 104
+            mov al, 12
+park_result_draw:
+            mov dx, 48
             mov ah, 2
             mov cl, 0
             call draw_text
@@ -3820,30 +3827,22 @@ park_success_key:
 
             jmp park_success_key
 
-; Once the car has fully stopped, the gear goes back to D.
-parking_gear_check:
-            cmp byte [speed], 0
-            jne pgc_moving
-            cmp byte [park_moving], 0
-            je pgc_done
-            mov byte [park_moving], 0
-            cmp byte [reversing], 0
-            je pgc_done
-            mov byte [reversing], 0
-            mov byte [str_gear], 'D'
-            call parking_draw_gear
-            jmp pgc_done
-pgc_moving: mov byte [park_moving], 1
-pgc_done:   ret
-
 ; Main loop of the parking mode: timers, movement, win and lose checks,
 ; then the keyboard.
 parking_loop:
+            ; A crash during steering or movement ends the attempt.
+            cmp byte [parking_hit], 0
+            je parking_run
+            jmp parking_failed
+parking_run:
             call time_tick
             call fuel_tick              ; fuel only drops while moving
             call parking_tick
+            cmp byte [parking_hit], 0
+            je parking_no_hit
+            jmp parking_failed
+parking_no_hit:
             call distance_tick          ; earn points while driving forward
-            call parking_gear_check
 
             call parking_check_success
             cmp al, 1
@@ -3891,31 +3890,26 @@ parking_brake:
             mov byte [park_turn], 0
             call bonus_parking_indicators
             cmp byte [speed], 0
-            jne park_brake_slow
-            cmp byte [reversing], 0     ; stopped in R: Space goes back to D
             je park_brake_end
-            mov byte [reversing], 0
-            mov byte [str_gear], 'D'
-            call parking_draw_gear
-            jmp park_brake_end
-park_brake_slow:
             sub byte [speed], 5
-            cmp byte [speed], 0
-            jne parking_brake_draw
-            mov byte [reversing], 0
-            mov byte [str_gear], 'D'
-            call parking_draw_gear
-parking_brake_draw:
             call update_speed_text
             call draw_speed_digits
 park_brake_end:
             jmp parking_loop
 
+; Down switches D/R only at zero speed. Space only brakes.
 parking_reverse:
-            cmp byte [speed], 0         ; reverse only works when stopped
+            cmp byte [speed], 0
             jne park_reverse_end
+            cmp byte [reversing], 0
+            jne park_select_drive
             mov byte [reversing], 1
             mov byte [str_gear], 'R'
+            jmp park_gear_draw
+park_select_drive:
+            mov byte [reversing], 0
+            mov byte [str_gear], 'D'
+park_gear_draw:
             call parking_draw_gear
 park_reverse_end:
             jmp parking_loop
@@ -4006,7 +4000,6 @@ reset_parking:
             mov word [score], 0
             mov word [distance], 0
             mov word [dist_acc], 0
-            mov byte [park_moving], 0
 
             mov byte [time_remaining], 67
             mov byte [fuel_remaining], 28
@@ -4499,7 +4492,6 @@ bonus_tip_y:
 bonus_dial_center:     dw 112
 bonus_last_speed:      db 255           ; last speed drawn on the dial
 park_turn:             db 0             ; 0 = off, 1 = left, 2 = right
-park_moving:           db 0             ; 1 while the parking car is moving
 park_sensor_shown:     dw 65535
 bonus_speed_zero:      db '0', 0
 bonus_speed_hundred:   db '100', 0
@@ -4594,6 +4586,7 @@ str_score:      db 'SCORE 0000', 0
 str_win:        db 'YOU WIN', 0
 str_parking_p:  db 'P', 0
 str_parking_success: db 'PARKING SUCCESS', 0
+str_parking_failed:  db 'PARKING FAILED', 0
 str_park_brake: db 'BRAKE NOW', 0
 str_park_drive: db 'DRIVE TO P', 0
 
