@@ -2063,9 +2063,15 @@ dist_loop:  cmp word [dist_acc], DIST_DIV
 dist_cap:   mov word [dist_acc], 0
 dist_show:  cmp bl, 0
             je dist_done
+            call update_score_text
+            cmp byte [game_mode], 2
+            jne dist_highway
+            call parking_draw_score
+            jmp dist_done
+
+dist_highway:
             call update_dist_text
             call draw_dist
-            call update_score_text
             call draw_score
             jmp dist_done
 
@@ -3045,6 +3051,15 @@ parking_draw_score:
             push cx
             push dx
             push si
+            push bp
+
+            ; Clear the previous four digits before drawing the new score.
+            mov bx, 48
+            mov dx, 7
+            mov si, 16
+            mov bp, 5
+            mov al, 33
+            call draw_rect
 
             mov si, str_score
             mov bx, 24
@@ -3054,6 +3069,7 @@ parking_draw_score:
             mov cl, 0
             call draw_text
 
+            pop bp
             pop si
             pop dx
             pop cx
@@ -3826,6 +3842,7 @@ parking_loop:
             call time_tick
             call fuel_tick              ; fuel only drops while moving
             call parking_tick
+            call distance_tick          ; earn points while driving forward
             call parking_gear_check
 
             call parking_check_success
