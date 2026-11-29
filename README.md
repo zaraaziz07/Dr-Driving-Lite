@@ -1,128 +1,160 @@
-# Dr. Driving Lite
+# 🚗 Dr. Driving Lite
 
-**COAL Final Project — Hareem and Zara**
+A tiny Dr. Driving clone written entirely in **8088 assembly (NASM)** for our COAL final project at FAST-NUCES Lahore. It runs in **VGA mode 13h (320x200)** as a DOS `.COM` program.
 
-Dr. Driving Lite is a 2D driving game developed in 8086 Assembly Language using NASM and DOSBox. The game contains two playable levels: Highway and Parking.
+![Assembly](https://img.shields.io/badge/language-8088%20Assembly-blue)
+![Assembler](https://img.shields.io/badge/assembler-NASM-orange)
+![Platform](https://img.shields.io/badge/platform-MS--DOS%20%2F%20DOSBox-lightgrey)
+![Course](https://img.shields.io/badge/course-COAL-green)
 
-## Project Features
+**Quick links:** [Screenshots](#-screenshots) · [Gameplay video](#-gameplay-video) · [How to run](#-how-to-run) · [Controls](#-controls) · [Phases](#-project-phases) · [Folder structure](#-folder-structure)
 
-### Level 1 — Highway
-- Three-lane road with traffic vehicles.
-- Keyboard-based acceleration and braking.
-- Left and right lane switching.
-- Reverse mode when the car is completely stopped.
-- Collision detection and score penalties.
-- Distance and score tracking.
-- Time and fuel management.
-- Win condition at 1000 metres.
-- Game-over conditions when time or fuel runs out.
+## 🎮 Two game modes
 
-### Level 2 — Parking
-- Parking lot with parked vehicles and two traffic cones.
-- Marked parking bay (P).
-- Forward and reverse movement.
-- Obstacle and collision detection.
-- Three-level proximity sensor (green, yellow and red).
-- Parking success when the car is completely inside the bay, fully stopped and has not touched an obstacle.
+| Mode | Goal | You lose when |
+|------|------|---------------|
+| **1. Highway** | Drive 1000 m across three lanes while dodging traffic | Time runs out or fuel hits zero |
+| **2. Parking** | Stop completely inside the P bay without touching anything | Time runs out, fuel hits zero, or you hit an obstacle |
 
-## Keyboard Controls
+## 📸 Screenshots
 
-| Key | Action |
-|---|---|
-| Up Arrow | Accelerate |
-| Space | Brake |
-| Left Arrow | Move left / change lane |
-| Right Arrow | Move right / change lane |
-| Down Arrow | Reverse when speed is zero |
-| 1 | Start Highway (main menu) |
-| 2 | Start Parking (main menu) |
-| M | Return to main menu (end screen) |
-| R | Restart current level (end screen) |
-| ESC | Exit game |
+Click a mode below to see how it looks.
 
-## Technologies Used
+<details open>
+<summary><b>🏠 Menu</b></summary>
 
-- 8086 Assembly Language
-- NASM Assembler
-- DOSBox
-- BIOS and DOS Interrupts
-- VGA Graphics Mode 13h
+![Menu](bonus/Menu.png)
 
-## Repository Structure
+</details>
 
-```text
-Dr-Driving-Lite/
-│
-├── README.md
-│
-├── phase1/
-│   └── driving.asm
-│
-├── phase2/
-│   └── driving.asm
-│
-├── phase3/
-│   └── driving.asm
-│
-└── bonus/
-    └── driving.asm
+<details>
+<summary><b>🛣️ Highway</b></summary>
+
+![Highway](bonus/Highway.png)
+
+</details>
+
+<details>
+<summary><b>🅿️ Parking</b></summary>
+
+![Parking](bonus/Parking.png)
+
+</details>
+
+## 🎬 Gameplay video
+
+▶️ **[Watch the full gameplay](bonus/gameplay.mp4)**
+
+## ✨ Features
+
+<details>
+<summary><b>Highway mode</b></summary>
+
+- Perspective city background with buildings and sidewalks
+- Three lanes with scrolling lane dashes
+- Five traffic cars that scale with distance and pick random lanes
+- Lane change shifts the whole camera view
+- Crash stops the car and costs 50 points
+- Distance counter, score, time bar and fuel gauge
+- Round speedometer with a moving needle
+- Turn indicators, gear box (D/R) and lane arrows
+
+</details>
+
+<details>
+<summary><b>Parking mode</b></summary>
+
+- First-person view: the scenery moves around you
+- Three parked cars and two cones as obstacles
+- Parking sensor with a distance reading and green, yellow and red lamps
+- On-screen hint: DRIVE TO P, then BRAKE NOW once you are inside the bay
+- Car outline turns green inside the bay and red after a crash
+- Frames are built in RAM first, so there is no flicker
+
+</details>
+
+## ▶️ How to run
+
+<details open>
+<summary><b>Option 1: use the ready-made file</b></summary>
+
+1. Install [DOSBox](https://www.dosbox.com/).
+2. Mount this repo folder and run the program from the `Phase1` or `Phase2` folder (MS-DOS application files are included).
+
 ```
-
-- **phase1/** — Fixed Highway screen and basic graphics.
-- **phase2/** — Highway gameplay with movement, traffic, collisions and resources.
-- **phase3/** — Complete mandatory game with Highway, Parking, main menu and level transitions.
-- **bonus/** — Optional enhanced Dr. Driving graphics and additional interface elements.
-
-## How to Assemble and Run
-
-Make sure NASM and DOSBox are installed.
-
-### 1. Assemble Phase 3
-
-Open a terminal in the main project directory and execute:
-
-```bash
-nasm -f bin phase3/driving.asm -o phase3/driving.com
-```
-
-### 2. Open DOSBox
-
-Mount your project directory (replace the example path with your actual folder location):
-
-```text
 mount c C:\path\to\Dr-Driving-Lite
 c:
+cd Phase2
+Phase2
 ```
 
-### 3. Run the game
+</details>
 
-```text
-phase3\driving.com
+<details>
+<summary><b>Option 2: build it yourself with NASM</b></summary>
+
+```
+nasm game.asm -f bin -o game.com
 ```
 
-The same procedure can be used for Phase 1 and Phase 2 by changing the source and output paths.
+Then run `game.com` in DOSBox.
 
-## Team Contributions
+</details>
 
-### Hareem
-- Highway road and traffic graphics.
-- Traffic movement and gameplay implementation.
-- Parking lot, parked vehicles and parking scene.
-- Parking movement and obstacle detection.
-- Parking success conditions and success screen.
+## 🕹️ Controls
 
-### Zara
-- Bonnet, dashboard and visual interface components.
-- Speed, distance, score and resource displays.
-- Lane switching, reverse controls and collision penalties.
-- Main menu, Parking banner and traffic cones.
-- Proximity sensor implementation.
-- End-of-level navigation and game variable resets.
-- Project documentation and README.
+<details open>
+<summary><b>Highway</b></summary>
 
-## Project Team
+| Key | Action |
+|-----|--------|
+| ⬆️ Up | Speed up by 5 (switches back to D if you were in reverse) |
+| Space | Brake |
+| ⬅️ / ➡️ | Change lane |
+| ⬇️ Down | Reverse (only when stopped) |
+| Esc | Exit |
 
-**Hareem and Zara**
+</details>
 
-Course: Computer Organization and Assembly Language (COAL)
+<details>
+<summary><b>Parking</b></summary>
 
+| Key | Action |
+|-----|--------|
+| ⬆️ Up | Speed up (top speed is 30) |
+| Space | Brake |
+| ⬅️ / ➡️ | Steer left or right |
+| ⬇️ Down | Reverse (only when stopped) |
+| Esc | Exit |
+
+</details>
+
+On the end screens: **M** goes to the menu, **R** retries, **Esc** exits.
+
+## 📅 Project phases
+
+| Phase | What's inside | Files |
+|-------|---------------|-------|
+| **Phase 1** | First working screen | [Picture](Phase1/Phase1.png), MS-DOS app `Phase1` |
+| **Phase 2** | Next stage of the game | [Video](Phase2/Phase2.mp4), MS-DOS app `Phase2` |
+| **Phase 3** | Parking scene and more | [Video](Phase3/Phase3.mp4) |
+| **Bonus** | Original Dr. Driving style layout | [Screenshots + gameplay](bonus/) |
+
+## 📁 Folder structure
+
+```
+Dr-Driving-Lite/
+├── Phase1/   
+├── Phase2/    
+├── Phase3/    
+└── bonus/     
+```
+
+## 👩‍💻 Team
+
+| Name | Role |
+|------|------|
+| Zara | Developer |
+| Hareem | Developer |
+
+Built for the **Computer Organization and Assembly Language (COAL)** course at **FAST-NUCES Lahore**.
