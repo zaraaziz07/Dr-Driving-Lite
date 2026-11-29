@@ -50,15 +50,17 @@
 
 <sub>Click any image to open it full size.</sub>
 
-## 🎬 Gameplay video
+<h2 align="center">🎬 Gameplay video</h2>
 
-<a href="bonus/Gameplay.mp4">
-  <img src="bonus/Menu.png" width="360" alt="Watch the gameplay video">
-</a>
-
-▶️ **[Watch the full gameplay (bonus/Gameplay.mp4)](bonus/Gameplay.mp4)**
-
-Earlier phase demos: [Phase 2 video](Phase-2/Phase2.mp4) · [Phase 3 video](Phase-3/Phase3.mp4)
+<p align="center">
+  <a href="bonus/Gameplay.mp4">
+    <img src="bonus/Menu.png" width="360" alt="Watch the gameplay video">
+  </a>
+  <br>
+  ▶️ <b><a href="bonus/Gameplay.mp4">Watch the full gameplay (bonus/Gameplay.mp4)</a></b>
+  <br><br>
+  Earlier phase demos: <a href="Phase-2/Phase2.mp4">Phase 2 video</a> · <a href="Phase-3/Phase3.mp4">Phase 3 video</a>
+</p>
 
 ## 🎮 Game modes
 
